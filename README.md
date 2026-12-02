@@ -13,10 +13,14 @@
 
 | 方式 | 命令 / 操作 | 适合 |
 |------|------------|------|
-| **A. 一条命令（推荐）** | `npx wrangler login` → `npm run deploy:setup` | 有 Node ≥ 20 的机器，全自动：建 D1 → 跑迁移 → 下发密钥 → 部署 → 生成 API Key |
+| **A. 一条命令（推荐）** | `npx wrangler login` → `npm run deploy:setup -- --domain tiku.你的域名.com` | 有 Node ≥ 20 的机器，全自动：建 D1 → 跑迁移 → 下发密钥 → 绑域名 → 部署 → 生成 API Key |
 | **B. 点按钮** | 上方 `Deploy to Cloudflare Workers` | 零本地环境，点一下把仓库克隆进你的 Cloudflare 账号并部署 |
 
 **方式 A** 跑完会打印 Worker 地址、管理员密码、题库 API Key，并生成可直接粘贴的 `ocs-config.json`。
+
+> `--domain` 强烈建议加：`*.workers.dev` 在国内会被 DNS 污染，浏览器直连报
+> `TypeError: Failed to fetch`（详见[排错](#workersdev-打不开怎么办failed-to-fetch-的头号原因)）。
+> 域名必须已托管在同一个 Cloudflare 账号下；不加该参数则只部署 workers.dev 入口。
 
 **方式 B** 是 Cloudflare 的 Deploy 按钮：它只负责把 Worker + Durable Object 部署起来，
 D1 数据库与表结构需要补两步（按钮部署后到仓库的 Actions 里跑一次即可）：

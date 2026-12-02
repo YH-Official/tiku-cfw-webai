@@ -18,6 +18,16 @@ const DB_NAME = 'tiku-cfw-db';
 const LOCAL_CONF = 'wrangler.local.toml';
 const PLACEHOLDER = 'YOUR_D1_DATABASE_ID';
 
+/** `--domain <域名>`：给 Worker 绑自定义域名（国内必须，workers.dev 直连会被墙） */
+const DOMAIN = (() => {
+  const i = process.argv.indexOf('--domain');
+  return i >= 0 ? String(process.argv[i + 1] || '').trim() : '';
+})();
+
+/** 与 src/utils/ocs.ts 的 OCS_HANDLER 保持一致（失败时把 msg 交给 OCS 显示） */
+const OCS_HANDLER =
+  'return (res)=> res.code === 1 ? [res.question, res.answer] : [res.msg || "未找到题目", undefined]';
+
 const log = (msg) => console.log(`\n\u001b[36m▸ ${msg}\u001b[0m`);
 const ok = (msg) => console.log(`  \u001b[32m✓\u001b[0m ${msg}`);
 const warn = (msg) => console.log(`  \u001b[33m!\u001b[0m ${msg}`);
@@ -91,7 +101,22 @@ function writeLocalConfig(dbId) {
     warn('wrangler.toml 里没有占位符，跳过（可能已经是真实 ID）');
     return;
   }
-  writeFileSync(LOCAL_CONF, src.replace(PLACEHOLDER, dbId), 'utf8');
+  let out = src.replace(PLACEHOLDER, dbId);
+  // 自定义域名：workers.dev 在部分网络（含国内直连）会被 DNS 污染，绑域名才是可用入口
+  if (DOMAIN) {
+    // workers_dev / [[routes]] 都是顶层配置，必须放在任何 [table] 之前
+    out = out.replace(/^name = /m, 'workers_dev = true\nname = ');
+    out += `
+# ===== 自定义域名入口（由 npm run deploy:setup -- --domain 生成）=====
+[[routes]]
+pattern = "${DOMAIN}"
+custom_domain = true
+`;
+    ok(`自定义域名：${DOMAIN}`);
+  } else {
+    warn('未指定 --domain：如果目标用户在国内，workers.dev 直连会 "Failed to fetch"（见 README）');
+  }
+  writeFileSync(LOCAL_CONF, out, 'utf8');
   ok(LOCAL_CONF + '（已在 .gitignore 中，不会提交）');
 }
 
@@ -135,7 +160,7 @@ function ensureSecrets() {
 function deploy() {
   log('部署 Worker（含 WEBAI Durable Object）');
   const out = run(['deploy', '-c', LOCAL_CONF]);
-  const url = /https:\/\/[a-z0-9.-]+\.workers\.dev/.exec(out)?.[0] || '';
+  const url = (DOMAIN ? `https://${DOMAIN}` : '') || /https:\/\/[a-z0-9.-]+\.workers\.dev/.exec(out)?.[0] || '';
   ok(url ? `已上线：${url}` : '部署完成（URL 见上方输出）');
   return url;
 }
@@ -183,7 +208,7 @@ function createApiKey(url) {
   } else {
     ok('已写入 api_keys');
   }
-  const base = url || 'https://YOUR-WORKER.workers.dev';
+  const base = url || (DOMAIN ? `https://${DOMAIN}` : 'https://YOUR-WORKER.workers.dev');
   const ocs = [
     {
       name: 'Tiku-cfw',
@@ -193,8 +218,16 @@ function createApiKey(url) {
       contentType: 'json',
       type: 'fetch',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      data: { title: '${title}', type: '${type}', options: '${options}' },
-      handler: 'return (res)=> res.code === 1 ? [res.question, res.answer] : undefined',
+      // 与 src/utils/ocs.ts 保持一致：图片题优化三件套 + 失败时把 msg 交给 OCS 显示
+      data: {
+        title: '${title}',
+        type: '${type}',
+        options: '${options}',
+        images: { handler: 'return (env) => env.images' },
+        suggestion_title: { handler: 'return (env) => env.suggestion_title' },
+        suggestion_options: { handler: 'return (env) => env.suggestion_options' },
+      },
+      handler: OCS_HANDLER,
     },
   ];
   if (!existsSync('ocs-config.json')) writeFileSync('ocs-config.json', JSON.stringify(ocs, null, 2), 'utf8');
