@@ -24,14 +24,30 @@ jobs:
       - name: Test
         run: npm test
 
+      # 没有配置 Cloudflare 凭据时（例如刚 fork 出来的仓库）跳过部署步骤，
+      # 让 CI 仍然只做「类型检查 + 单测」，不会因为缺少 secrets 变红。
+      - name: Check Cloudflare credentials
+        id: creds
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CF_TOKEN" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID / D1_DATABASE_ID，已跳过部署步骤"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Inject D1 Database ID
+        if: steps.creds.outputs.skip == 'false'
         run: sed -i "s/YOUR_D1_DATABASE_ID/${{ secrets.D1_DATABASE_ID }}/g" wrangler.toml
 
       - name: Run Migrations
+        if: steps.creds.outputs.skip == 'false'
         # 先迁移后部署：迁移失败则不部署，避免新代码跑在旧 schema 上（搜题全挂的中间态）。
         # 0001/0002/0006 幂等（IF NOT EXISTS / INSERT OR IGNORE 守卫），
-        # 0003/0004/0005/0007/0009/0011 首条为 ALTER 加列，已执行过会报 duplicate column，属正常，用 || 容错跳过；
-        # 0008 仅 CREATE INDEX IF NOT EXISTS，0010 仅 INSERT OR IGNORE，任何状态可安全重跑
+        # 0003/0004/0005/0007/0009/0011 首条为 ALTER 加列，已执行过会报 duplicate column，属正常，用 || 容错
+        # 0008 仅 CREATE INDEX IF NOT EXISTS，0010/0012 仅 INSERT OR IGNORE / CREATE TABLE IF NOT EXISTS，任何状态可安全重跑
         run: |
           npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0001_init.sql
           npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0002_seed.sql
@@ -44,11 +60,13 @@ jobs:
           npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0009_param_defaults.sql || echo "0009 已执行过（duplicate column 属正常）"
           npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0010_image_url_patterns.sql
           npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0011_thinking_level_and_text_route.sql || echo "0011 已执行过（duplicate column 属正常）"
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0012_webai.sql
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy
+        if: steps.creds.outputs.skip == 'false'
         run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
