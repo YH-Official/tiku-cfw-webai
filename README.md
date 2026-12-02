@@ -235,13 +235,36 @@ npm run typecheck           # 类型检查
 
 | 现象 | 原因 / 处理 |
 |---|---|
+| OCS 报 `TypeError: Failed to fetch`，且服务端 `search_logs` **一条记录都没有** | 请求根本没到 Worker，99% 是 `*.workers.dev` 在国内被 DNS 污染/阻断。见下方「workers.dev 打不开怎么办」 |
+| OCS 报 `TypeError: Failed to fetch`，但日志里有 `bad_input` / 4xx 记录 | 旧版本客户端或中间层拦截；升级到本版本（`/api/search` 恒 200） |
 | 题库卡片红字「连接失败（状态码）」 | 域名写错或被墙；`curl -I https://你的域名/api/search` 应是 200 |
-| 能连通但一直「未找到题目」 | 现在 `msg` 会带原因：`网页 AI 桥不在线` → 去 `/webai` 把桥开起来；`没有可用的文本模型` → 面板里配模型或把 `webai_mode` 设为 `only` |
+| 能连通但一直「未找到题目」 | `msg` 会带原因：`网页 AI 桥不在线` → 去 `/webai` 把桥开起来；`没有可用的文本模型` → 面板里配模型或把 `webai_mode` 设为 `only` |
+| `API Key 无效` | 面板「题库密钥」里被删/换过；重新复制最新配置（旧 Key 立即失效） |
 | 面板提示「当前题库配置暂不支持图片、公式等题目处理」 | 配置是从别处抄的，缺少 `images` 等字段；用本服务生成的配置 |
-| 老版本 OCS（< 4.7.21）图片题报错 | 已修复：服务端对非数组的 `images`、非字符串的 `suggestion_*` 一律忽略，退化为纯文本题 |
-| 请求全部 4xx | 已修复：`/api/search` 现在**永远 200**，用 `code` 表达结果（`1` 成功 / `0` 未找到 / `-1` 出错），错误原因在 `msg` |
-| 题目里出现 `${options}` 之类字样 | 已修复：未被替换的占位符一律按「未提供」处理，不会拿脏文本搜题/写缓存 |
-| 浏览器控制台 CORS 报错 | 已修复：搜题接口强制放开 CORS（若你自定义过 `cors_origins` 也只是收紧了管理接口，不影响搜题） |
+
+#### workers.dev 打不开怎么办（`Failed to fetch` 的头号原因）
+
+`*.workers.dev` 在国内网络常被 DNS 污染（解析到 `202.160.x.x` 之类假 IP）或被直接阻断，
+浏览器直连必然超时——**而 Worker 本身完全正常**，服务端一条请求都收不到。
+给 Worker 绑一个自己托管在 Cloudflare 的域名（免费、几分钟）即可：
+
+```toml
+# wrangler.toml / wrangler.local.toml
+workers_dev = true            # 保留 workers.dev 入口（海外/代理可用）
+[[routes]]
+pattern = "tiku.你的域名.com"   # 该域名必须已托管在同一个 Cloudflare 账号
+custom_domain = true
+```
+
+```bash
+npx wrangler deploy
+curl -I https://tiku.你的域名.com/api/search   # 期望 200
+```
+
+然后把 OCS 配置里的 `homepage` / `url` 换成新域名（面板在哪个域名下打开，复制出来的配置就用哪个域名）。
+
+> 一键部署脚本也支持：`node tools/make-local-config.mjs <D1_ID> <你的域名>`，它会把
+> `workers_dev` 与 `[[routes]]` 写进本机私有配置 `wrangler.local.toml` 再部署。
 
 > 若使用自建/其它题库，也需在 `data` 里引用图片字段才会被 OCS 判定为「支持图片题优化」，
 > 否则脚本会提示「当前题库配置暂不支持图片、公式等题目处理」。

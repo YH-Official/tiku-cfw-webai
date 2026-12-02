@@ -1,8 +1,8 @@
 [
   {
-    "name": "黯曦的题库站",
-    "homepage": "https://YOUR-WORKER.workers.dev",
-    "url": "https://YOUR-WORKER.workers.dev/api/search",
+    "name": "Tiku-cfw",
+    "homepage": "https://YOUR-DOMAIN.com",
+    "url": "https://YOUR-DOMAIN.com/api/search",
     "method": "post",
     "contentType": "json",
     "type": "fetch",

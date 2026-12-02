@@ -45,6 +45,16 @@
   <h1>网页 AI 免 Key 答题 · 桥状态</h1>
   <p class="sub">题目由本 Worker 派给你浏览器里开着的 AI 网页（DeepSeek / 元宝 / Kimi / 豆包 / 通义 / Qwen / GLM），由油猴脚本代填代答，全程不需要 API Key。</p>
 
+  <div id="hostWarn" class="card" style="display:none;border-color:#d29922">
+    <h2 style="color:#d29922">⚠ 当前用的是 workers.dev 入口</h2>
+    <p class="muted" style="margin:0">
+      <code id="hostName" class="mono"></code> 在部分网络（尤其国内直连）会被 DNS 污染或被阻断，
+      浏览器里表现为 <code>TypeError: Failed to fetch</code>，而服务端一条日志都收不到。
+      解决办法：给 Worker 绑一个托管在 Cloudflare 的域名（<code>[[routes]] custom_domain = true</code>），
+      用那个域名重新打开本页再复制 OCS 配置。
+    </p>
+  </div>
+
   <div class="card">
     <div class="row" style="justify-content:space-between">
       <div class="row">
@@ -121,6 +131,13 @@ const SITES = [
 
 const $ = (id) => document.getElementById(id);
 const ORIGIN = location.origin;
+
+// workers.dev 入口在部分网络直连打不开（DNS 污染），提前给出提示，避免用户在 OCS 里
+// 只看到「Failed to fetch」却不知道是域名的问题。
+if (/\.workers\.dev$/i.test(location.hostname)) {
+  $('hostWarn').style.display = '';
+  $('hostName').textContent = location.hostname;
+}
 
 (function initSel() {
   const sel = $('siteSel');

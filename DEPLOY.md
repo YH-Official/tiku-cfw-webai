@@ -13,14 +13,23 @@
 
 ## 线上地址
 
-| 用途 | 地址 |
-|------|------|
-| 站点首页 / 管理面板 | https://tiku-cfw.yhoffice.workers.dev/ |
-| 网页 AI 桥状态页 | https://tiku-cfw.yhoffice.workers.dev/webai |
-| 桥梁油猴脚本 | https://tiku-cfw.yhoffice.workers.dev/userscripts/tiku-webai-bridge.user.js |
-| OCS 搜题接口 | POST https://tiku-cfw.yhoffice.workers.dev/api/search |
-| 桥取题 / 回传 | GET `/api/webai/next` · POST `/api/webai/answer` |
-| 健康检查 | https://tiku-cfw.yhoffice.workers.dev/api/health |
+**主入口（国内可用）：`https://tiku.yh-official.xyz`** —— 自定义域名，绑定在 `yh-official.xyz`
+（同一个 Cloudflare 账号，`[[routes]] custom_domain = true`）。
+
+`*.workers.dev` 在国内被 DNS 污染（解析到 `202.160.128.210` 之类假 IP，TCP 直接超时），
+浏览器里会报 `TypeError: Failed to fetch`，服务端一条日志都收不到 —— 这就是 2026-12-02
+那次「OCS 接入失败」的真正原因，与代码无关。
+
+| 用途 | 主入口（国内直连） | 备用（workers.dev，需代理） |
+|------|-------------------|------------------------------|
+| 管理面板 | https://tiku.yh-official.xyz/ | https://tiku-cfw.yhoffice.workers.dev/ |
+| 网页 AI 桥状态页 | https://tiku.yh-official.xyz/webai | https://tiku-cfw.yhoffice.workers.dev/webai |
+| 桥梁油猴脚本 | https://tiku.yh-official.xyz/userscripts/tiku-webai-bridge.user.js | 同上换域名 |
+| OCS 搜题接口 | POST https://tiku.yh-official.xyz/api/search | POST https://tiku-cfw.yhoffice.workers.dev/api/search |
+| 健康检查 | https://tiku.yh-official.xyz/api/health | 同上换域名 |
+
+> 两个入口共用同一个 Worker / D1 / Durable Object，数据完全一致。
+> 面板在哪个域名下打开，「复制 OCS 配置」生成的 `url` 就是哪个域名 —— 请用主入口复制。
 
 ## Cloudflare 资源
 
