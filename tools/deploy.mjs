@@ -12,6 +12,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
 
 const DB_NAME = 'tiku-cfw-db';
 const LOCAL_CONF = 'wrangler.local.toml';
@@ -21,13 +22,14 @@ const log = (msg) => console.log(`\n\u001b[36m▸ ${msg}\u001b[0m`);
 const ok = (msg) => console.log(`  \u001b[32m✓\u001b[0m ${msg}`);
 const warn = (msg) => console.log(`  \u001b[33m!\u001b[0m ${msg}`);
 
-/** 执行命令，返回 stdout（失败抛错；allowFail 时返回 stderr） */
-function run(args, { allowFail = false, quiet = false } = {}) {
-  const res = spawnSync('npx', ['wrangler', ...args], {
-    shell: true,
-    encoding: 'utf8',
-    stdio: quiet ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
-  });
+/** 直接跑 node_modules 里的 wrangler 入口：不经过 shell，避免 Windows 的引号/转义坑 */
+const WRANGLER_BIN = resolve('node_modules/wrangler/bin/wrangler.js');
+
+/** 执行 wrangler，返回输出（失败抛错；allowFail 时原样返回） */
+function run(args, { allowFail = false } = {}) {
+  const res = existsSync(WRANGLER_BIN)
+    ? spawnSync(process.execPath, [WRANGLER_BIN, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    : spawnSync('npx', ['wrangler', ...args], { encoding: 'utf8', shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const out = `${res.stdout || ''}${res.stderr || ''}`;
   if (res.status !== 0 && !allowFail) {
     console.error(out);
@@ -98,7 +100,7 @@ function migrate() {
   log('执行数据库迁移');
   const files = readdirSync('migrations').filter((f) => f.endsWith('.sql')).sort();
   for (const f of files) {
-    const out = run(['d1', 'execute', DB_NAME, '--remote', `--file=migrations/${f}`, '-c', LOCAL_CONF], {
+    const out = run(['d1', 'execute', DB_NAME, '--remote', '--json', `--file=migrations/${f}`, '-c', LOCAL_CONF], {
       allowFail: true,
     });
     if (/"success":\s*true/.test(out)) ok(f);
@@ -142,33 +144,45 @@ function deploy() {
 function createApiKey(url) {
   log('生成题库 API Key');
   // 已经有密钥就复用，避免每次部署都多造一个
-  const existing = jsonOf(
-    run(['d1', 'execute', DB_NAME, '--remote', '--command', 'SELECT key FROM api_keys LIMIT 1;', '-c', LOCAL_CONF], { allowFail: true })
-  );
-  const existingKey = Array.isArray(existing) ? existing[0]?.results?.[0]?.key : null;
+  const queryOut = run(['d1', 'execute', DB_NAME, '--remote', '--json', '-c', LOCAL_CONF, '--command', 'SELECT key FROM api_keys LIMIT 1;'], {
+    allowFail: true,
+  });
+  const parsed = jsonOf(queryOut);
+  const existingKey = Array.isArray(parsed) ? parsed[0]?.results?.[0]?.key : null;
   if (existingKey) {
     ok('已存在：' + existingKey);
     return existingKey;
   }
   const key = 'tk_' + randomBytes(12).toString('hex');
-  const out = run(
+  run(
     [
       'd1',
       'execute',
       DB_NAME,
       '--remote',
-      '--command',
-      JSON.stringify(`INSERT OR IGNORE INTO api_keys (id, key, name, enabled) VALUES ('key-default', '${key}', '默认密钥', 1);`),
+      '--json',
       '-c',
       LOCAL_CONF,
+      '--command',
+      `INSERT OR IGNORE INTO api_keys (id, key, name, enabled) VALUES ('key-default', '${key}', '默认密钥', 1);`,
     ],
     { allowFail: true }
   );
-  if (!/"success":\s*true/.test(out)) {
-    warn('写入失败（迁移是否已执行？）：' + out.slice(-200));
-    return key;
+  // 回读校验：确保确实写进了 D1（迁移没跑过时这里会失败）
+  const verify = jsonOf(
+    run(['d1', 'execute', DB_NAME, '--remote', '--json', '-c', LOCAL_CONF, '--command', 'SELECT key FROM api_keys LIMIT 1;'], {
+      allowFail: true,
+    })
+  );
+  const written = Array.isArray(verify) ? verify[0]?.results?.[0]?.key : null;
+  if (!written) {
+    warn('写入失败（迁移是否已执行？可先 npm run db:migrate:webai）');
+  } else if (written !== key) {
+    warn('复用已存在的密钥：' + written);
+    return written;
+  } else {
+    ok('已写入 api_keys');
   }
-  ok('已写入 api_keys');
   const base = url || 'https://YOUR-WORKER.workers.dev';
   const ocs = [
     {
