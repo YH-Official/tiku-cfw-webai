@@ -1,5 +1,16 @@
 # 部署记录
 
+> 这是作者本人的一份真实部署记录（含具体账号资源 ID），供参考。
+> 想部署自己的一套：直接点 README 顶部的 `Deploy to Cloudflare Workers` 按钮，
+> 或本地执行 `npm run deploy:setup`。
+
+## 源码仓库
+
+| 项 | 地址 |
+|----|------|
+| GitHub | https://github.com/YH-Official/tiku-cfw-webai |
+| 一键部署按钮 | https://deploy.workers.cloudflare.com/?url=https://github.com/YH-Official/tiku-cfw-webai |
+
 ## 线上地址
 
 | 用途 | 地址 |
