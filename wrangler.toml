@@ -1,0 +1,48 @@
+name = "tiku-cfw"
+main = "src/index.ts"
+# 保持与最新运行时对齐（Cloudflare 官方最佳实践：compatibility_date 应随部署更新）
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# D1 数据库绑定
+# 一键部署（Deploy to Cloudflare 按钮）或 `node tools/deploy.mjs` 会自动创建数据库并回填这里的 ID；
+# 手动部署时把它换成 `npx wrangler d1 create tiku-cfw-db` 返回的 database_id。
+[[d1_databases]]
+binding = "DB"
+database_name = "tiku-cfw-db"
+database_id = "YOUR_D1_DATABASE_ID"
+
+# 环境变量
+# ⚠️ ADMIN_PASSWORD / JWT_SECRET 一律用 Secret 管理，不要写在这里：
+#    Workers 不允许 Secret 与普通变量同名，写了反而会挡住 secret 下发。
+#    设置方法：npx wrangler secret put ADMIN_PASSWORD（或 secret bulk，见 README）
+[vars]
+
+# 前端静态资源（管理面板 / /webai 诊断页 / 油猴脚本）
+[assets]
+directory = "./src/web"
+binding = "ASSETS"
+
+# ===== 网页 AI 桥（免 Key 答题）=====
+# Durable Object：全局唯一的题目队列 + 答案长轮询（src/webai/broker.ts）
+[[durable_objects.bindings]]
+name = "WEBAI"
+class_name = "WebAIBridge"
+
+# DO 迁移：首次部署必须带这一段，否则 wrangler 会拒绝启动
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WebAIBridge"]
+
+# 本地开发配置
+[dev]
+port = 8787
+local_protocol = "http"
+
+# 定时任务：每日清理过期搜索日志（按 log_retention_days 设置，0=永久）
+[triggers]
+crons = ["17 3 * * *"]
+
+# 可观测性：开启 Workers Logs，便于排查线上 5xx / AI 调度异常
+[observability]
+enabled = true

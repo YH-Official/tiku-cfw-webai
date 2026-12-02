@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.dev.vars.*
+*.log
+.DS_Store
+.vscode/
+.playwright-cli/
+
+# 参考项目（本地研究用，不入库）
+reference/
+
+# 本机私有部署配置（含真实 D1 database_id / 账号信息）
+wrangler.local.toml
+
+# 密钥：一律用 wrangler secret 管理，不要提交
+.secrets.json
+.env
+.env.*
+
+# 含真实题库 API Key 的 OCS 配置（范例见 ocs-config.example.json）
+ocs-config.json

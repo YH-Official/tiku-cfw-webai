@@ -1,0 +1,39 @@
+name: Migrate
+
+on:
+  workflow_dispatch:
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install
+        run: npm install
+
+      - name: Inject D1 Database ID
+        run: sed -i "s/YOUR_D1_DATABASE_ID/${{ secrets.D1_DATABASE_ID }}/g" wrangler.toml
+
+      - name: Run Migrations
+        # 0001/0002/0006 幂等；0003/0004/0005/0007/0009/0011 首条为 ALTER 加列，重复执行报 duplicate column 属正常，用 || 容错
+        run: |
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0001_init.sql
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0002_seed.sql
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0003_add_log_debug.sql || echo "0003 已执行过（duplicate column 属正常）"
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0004_add_key_share.sql || echo "0004 已执行过（duplicate column 属正常）"
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0005_add_token_usage.sql || echo "0005 已执行过（duplicate column 属正常）"
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0006_add_rate_limits.sql
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0007_channel_entry_and_trace.sql || echo "0007 已执行过（duplicate column 属正常）"
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0008_indexes.sql
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0009_param_defaults.sql || echo "0009 已执行过（duplicate column 属正常）"
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0010_image_url_patterns.sql
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0011_thinking_level_and_text_route.sql || echo "0011 已执行过（duplicate column 属正常）"
+          npx wrangler d1 execute tiku-cfw-db --remote --file=migrations/0012_webai.sql
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

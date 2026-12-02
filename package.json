@@ -1,0 +1,64 @@
+{
+  "name": "tiku-cfw",
+  "version": "1.0.0",
+  "description": "基于 Cloudflare Worker 的 AI 题库服务，兼容 OCS 网课助手",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "deploy:local": "wrangler deploy -c wrangler.local.toml",
+    "deploy:setup": "node tools/deploy.mjs",
+    "db:create": "wrangler d1 create tiku-cfw-db",
+    "db:migrate": "wrangler d1 execute tiku-cfw-db --file=migrations/0001_init.sql",
+    "db:migrate:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0001_init.sql",
+    "db:migrate:debug": "wrangler d1 execute tiku-cfw-db --file=migrations/0003_add_log_debug.sql",
+    "db:migrate:debug:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0003_add_log_debug.sql",
+    "db:migrate:share": "wrangler d1 execute tiku-cfw-db --file=migrations/0004_add_key_share.sql",
+    "db:migrate:share:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0004_add_key_share.sql",
+    "db:migrate:token": "wrangler d1 execute tiku-cfw-db --file=migrations/0005_add_token_usage.sql",
+    "db:migrate:token:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0005_add_token_usage.sql",
+    "db:migrate:rate": "wrangler d1 execute tiku-cfw-db --file=migrations/0006_add_rate_limits.sql",
+    "db:migrate:rate:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0006_add_rate_limits.sql",
+    "db:migrate:entry": "wrangler d1 execute tiku-cfw-db --file=migrations/0007_channel_entry_and_trace.sql",
+    "db:migrate:entry:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0007_channel_entry_and_trace.sql",
+    "db:migrate:params": "wrangler d1 execute tiku-cfw-db --file=migrations/0009_param_defaults.sql",
+    "db:migrate:params:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0009_param_defaults.sql",
+    "db:migrate:imgpat": "wrangler d1 execute tiku-cfw-db --file=migrations/0010_image_url_patterns.sql",
+    "db:migrate:imgpat:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0010_image_url_patterns.sql",
+    "db:migrate:think": "wrangler d1 execute tiku-cfw-db --file=migrations/0011_thinking_level_and_text_route.sql",
+    "db:migrate:think:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0011_thinking_level_and_text_route.sql",
+    "db:migrate:webai": "wrangler d1 execute tiku-cfw-db --file=migrations/0012_webai.sql",
+    "db:migrate:webai:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0012_webai.sql",
+    "db:seed": "wrangler d1 execute tiku-cfw-db --file=migrations/0002_seed.sql",
+    "db:seed:local": "wrangler d1 execute tiku-cfw-db --local --file=migrations/0002_seed.sql",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "tail": "wrangler tail"
+  },
+  "keywords": [
+    "cloudflare-worker",
+    "tiku",
+    "ocs",
+    "ai",
+    "question-bank"
+  ],
+  "license": "MIT",
+  "author": "EchoPing",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/EchoPing07/Tiku-cfw.git"
+  },
+  "homepage": "https://github.com/EchoPing07/Tiku-cfw",
+  "bugs": {
+    "url": "https://github.com/EchoPing07/Tiku-cfw/issues"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261104.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11",
+    "wrangler": "^4.157.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

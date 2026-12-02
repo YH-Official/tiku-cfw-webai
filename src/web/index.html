@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tiku-cfw 管理面板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: { fontFamily: { sans: ['system-ui','-apple-system','sans-serif'], mono: ['ui-monospace','SFMono-Regular','monospace'] } } }
+    }
+  </script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    /* 防止 Tailwind CDN 加载前 hidden 类失效导致图标/文本同时可见 */
+    .hidden { display: none !important; }
+    body { font-feature-settings: "kern"; -webkit-font-smoothing: antialiased; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 3px; }
+    .dark ::-webkit-scrollbar-thumb { background: #4b5563; }
+    .theme-transition, .theme-transition * { transition: background-color .2s, border-color .2s, color .2s; }
+    .page-enter { animation: pageEnter .15s ease-out; }
+    @keyframes pageEnter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+    .overlay-enter { animation: overlayEnter .2s ease-out; }
+    @keyframes overlayEnter { from{opacity:0} to{opacity:1} }
+    .sidebar-enter { animation: sidebarEnter .2s ease-out; }
+    @keyframes sidebarEnter { from{transform:translateX(-100%)} to{transform:translateX(0)} }
+    input:focus,select:focus,textarea:focus { outline:none; }
+    input[type="checkbox"] { accent-color:#111827; }
+    .dark input[type="checkbox"] { accent-color:#f3f4f6; }
+    /* ===== 组件样式（借鉴 shadcn/Buddy 极简风格） ===== */
+    .tnum { font-variant-numeric: tabular-nums; }
+    .metric-value { font-size:24px; font-weight:600; letter-spacing:-.02em; line-height:30px; font-variant-numeric:tabular-nums; }
+    .badge { display:inline-flex; align-items:center; height:20px; padding:0 8px; border-radius:9999px; font-size:11px; font-weight:500; line-height:1; white-space:nowrap; cursor:default; }
+    .badge-ok { background:rgba(22,163,74,.09); color:#15803d; }
+    .dark .badge-ok { background:rgba(74,222,128,.13); color:#4ade80; }
+    .badge-err { background:rgba(220,38,38,.08); color:#dc2626; }
+    .dark .badge-err { background:rgba(248,113,113,.13); color:#f87171; }
+    .badge-warn { background:rgba(217,119,6,.1); color:#b45309; }
+    .dark .badge-warn { background:rgba(251,191,36,.13); color:#fbbf24; }
+    .badge-muted { background:rgba(107,114,128,.1); color:#6b7280; }
+    .dark .badge-muted { background:rgba(156,163,175,.13); color:#9ca3af; }
+    .empty { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; padding:28px 0; color:#9ca3af; font-size:12px; }
+    input[type="checkbox"].switch { position:relative; width:34px; height:19px; border-radius:9999px; background:#d1d5db; cursor:pointer; transition:background .2s; appearance:none; -webkit-appearance:none; flex-shrink:0; outline:none; }
+    .dark input[type="checkbox"].switch { background:#374151; }
+    input[type="checkbox"].switch::after { content:""; position:absolute; top:2px; left:2px; width:15px; height:15px; border-radius:9999px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.3); transition:transform .2s; }
+    input[type="checkbox"].switch:checked { background:#111827; }
+    .dark input[type="checkbox"].switch:checked { background:#e5e7eb; }
+    input[type="checkbox"].switch:checked::after { transform:translateX(15px); }
+    /* 趋势图（SVG） */
+    .tbar { fill:rgba(107,114,128,.28); transition:fill .15s; }
+    .tbar:hover { fill:rgba(107,114,128,.55); }
+    .dark .tbar { fill:rgba(156,163,175,.24); }
+    .dark .tbar:hover { fill:rgba(156,163,175,.5); }
+    .tline { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; }
+    .tdot { fill:currentColor; }
+    .tlabel { fill:#9ca3af; font-size:10px; font-family:system-ui,sans-serif; }
+    /* 用量进度条 */
+    .usage-track { height:6px; border-radius:9999px; background:rgba(107,114,128,.14); overflow:hidden; }
+    .dark .usage-track { background:rgba(156,163,175,.14); }
+    .usage-fill { height:100%; border-radius:9999px; background:currentColor; opacity:.75; transition:width .4s; }
+    .spin { display:inline-block; width:14px; height:14px; border:2px solid rgba(107,114,128,.3); border-top-color:#6b7280; border-radius:50%; animation:spin .7s linear infinite; vertical-align:-2px; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    pre.raw { font-size:11px; line-height:1.5; }
+  </style>
+  <script>
+    // 防止主题闪烁：在页面渲染前应用深色模式类
+    (function(){
+      var t=localStorage.getItem('tiku-theme')||'auto';
+      var d=t==='dark'||(t==='auto'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
+      if(d)document.documentElement.classList.add('dark');
+    })();
+  </script>
+</head>
+<body class="bg-white dark:bg-neutral-950 text-gray-900 dark:text-gray-100 theme-transition min-h-screen">
+
+<!-- ==================== 登录页 ==================== -->
+<div id="page-login" class="hidden min-h-screen flex items-center justify-center px-4 relative">
+  <button onclick="toggleTheme()" class="fixed top-4 right-4 z-50 w-9 h-9 flex items-center justify-center border border-gray-300 dark:border-gray-700 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:border-gray-400 dark:hover:border-gray-600 transition-colors">
+    <svg class="theme-icon-light w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+    <svg class="theme-icon-dark w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+  </button>
+  <div class="w-full max-w-sm">
+    <div class="mb-10 text-center">
+      <div class="inline-flex items-center justify-center w-12 h-12 border border-gray-300 dark:border-gray-700 rounded-lg mb-4">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="text-gray-700 dark:text-gray-300"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>
+      </div>
+      <h1 class="site-name text-xl font-semibold tracking-tight">Tiku-cfw</h1>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">题库管理面板</p>
+    </div>
+    <form id="login-form" class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium mb-1.5">密码</label>
+        <input type="password" id="login-password" placeholder="请输入管理密码" class="w-full px-3.5 py-2.5 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors">
+      </div>
+      <button type="submit" class="w-full py-2.5 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium hover:bg-gray-700 dark:hover:bg-gray-300 transition-colors">登录</button>
+    </form>
+  </div>
+</div>
+
+<!-- ==================== 主布局 ==================== -->
+<div id="app-main" class="hidden">
+  <div id="mobile-overlay" class="hidden fixed inset-0 bg-black/40 z-30 overlay-enter md:hidden" onclick="closeSidebar()"></div>
+  <aside id="sidebar" class="fixed left-0 top-0 bottom-0 w-56 border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-neutral-950 z-40 flex flex-col sidebar-enter md:translate-x-0 md:z-auto transition-transform">
+    <div class="h-14 flex items-center px-5 border-b border-gray-200 dark:border-gray-800 shrink-0">
+      <div class="inline-flex items-center justify-center w-7 h-7 border border-gray-300 dark:border-gray-700 rounded mr-2.5">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-gray-700 dark:text-gray-300"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>
+      </div>
+      <span class="site-name text-sm font-semibold tracking-tight">Tiku-cfw</span>
+    </div>
+    <nav class="flex-1 overflow-y-auto py-3 px-2.5 space-y-0.5">
+      <a href="#/dashboard" class="nav-item flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 hover:text-gray-900 dark:hover:text-gray-100 transition-colors" data-route="dashboard"><svg class="w-4 h-4 mr-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>仪表盘</span></a>
+      <a href="#/questions" class="nav-item flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 hover:text-gray-900 dark:hover:text-gray-100 transition-colors" data-route="questions"><svg class="w-4 h-4 mr-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/></svg><span>题库管理</span></a>
+      <a href="#/debug" class="nav-item flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 hover:text-gray-900 dark:hover:text-gray-100 transition-colors" data-route="debug"><svg class="w-4 h-4 mr-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 2h6M10 2v6.5L4.7 17A2 2 0 0 0 6.4 20h11.2a2 2 0 0 0 1.7-3L14 8.5V2"/><path d="M7.5 14h9"/></svg><span>在线搜题</span></a>
+      <a href="#/keys" class="nav-item flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 hover:text-gray-900 dark:hover:text-gray-100 transition-colors" data-route="keys"><svg class="w-4 h-4 mr-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg><span>题库密钥</span></a>
+      <a href="#/channels" class="nav-item flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 hover:text-gray-900 dark:hover:text-gray-100 transition-colors" data-route="channels"><svg class="w-4 h-4 mr-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg><span>模型列表</span></a>
+      <a href="#/logs" class="nav-item flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 hover:text-gray-900 dark:hover:text-gray-100 transition-colors" data-route="logs"><svg class="w-4 h-4 mr-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h18M3 12h18M3 18h18"/></svg><span>搜索日志</span></a>
+      <a href="#/settings" class="nav-item flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 hover:text-gray-900 dark:hover:text-gray-100 transition-colors" data-route="settings"><svg class="w-4 h-4 mr-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>系统设置</span></a>      <a href="/webai" class="nav-item flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"><svg class="w-4 h-4 mr-2.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 21a9 9 0 1 0-9-9"/><path d="M12 7v5l3 2"/><path d="M3 3l6 6"/></svg><span>网页AI桥</span></a>
+    </nav>
+    <div class="p-3 border-t border-gray-200 dark:border-gray-800 shrink-0 space-y-1">
+      <button onclick="toggleTheme()" class="w-full flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors">
+        <svg class="theme-icon-light w-4 h-4 mr-2.5 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg class="theme-icon-dark w-4 h-4 mr-2.5 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <span class="theme-text-light hidden">浅色模式</span><span class="theme-text-dark hidden">深色模式</span>
+      </button>
+      <button onclick="logout()" class="w-full flex items-center px-3 py-2 rounded-md text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"><svg class="w-4 h-4 mr-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>退出登录</span></button>
+    </div>
+  </aside>
+  <div class="md:ml-56">
+    <header class="h-14 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 md:px-6 sticky top-0 bg-white dark:bg-neutral-950 z-20">
+      <div class="flex items-center gap-3">
+        <button onclick="openSidebar()" class="md:hidden text-gray-600 dark:text-gray-400"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+        <h2 id="page-title" class="text-sm font-medium">仪表盘</h2>
+      </div>
+      <div></div>
+    </header>
+    <main id="page-content" class="p-4 md:p-6 max-w-6xl mx-auto"></main>
+  </div>
+</div>
+
+<div id="modal-container"></div>
+<div id="toast-container" class="fixed bottom-4 right-4 z-50 space-y-2"></div>
+
+<script>
+// ============================================================
+// API 封装
+// ============================================================
+const API = {
+  async request(path, options = {}) {
+    const token = localStorage.getItem('tiku-token');
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    const res = await fetch(path, { ...options, headers });
+    if (res.status === 401) { logout(); throw new Error('登录已过期'); }
+    const data = await res.json().catch(() => ({}));
+    // 业务失败（code 存在且不为 1）：抛出 msg，避免被调用方当作成功处理
+    if (data && typeof data === 'object' && data.code !== undefined && data.code !== 1) {
+      throw new Error(data.msg || '请求失败');
+    }
+    return data;
+  },
+  get(path) { return this.request(path); },
+  post(path, data) { return this.request(path, { method: 'POST', body: JSON.stringify(data) }); },
+  put(path, data) { return this.request(path, { method: 'PUT', body: JSON.stringify(data) }); },
+  del(path) { return this.request(path, { method: 'DELETE' }); },
+};
+
+// ============================================================
+// 主题管理
+// ============================================================
+function getStoredTheme(){return localStorage.getItem('tiku-theme')||'auto';}
+function applyTheme(t){const d=t==='dark'||(t==='auto'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);document.querySelectorAll('.theme-icon-light').forEach(e=>e.classList.toggle('hidden',!d));document.querySelectorAll('.theme-icon-dark').forEach(e=>e.classList.toggle('hidden',d));document.querySelectorAll('.theme-text-light').forEach(e=>e.classList.toggle('hidden',!d));document.querySelectorAll('.theme-text-dark').forEach(e=>e.classList.toggle('hidden',d));}
+function toggleTheme(){const d=document.documentElement.classList.contains('dark');const n=d?'light':'dark';localStorage.setItem('tiku-theme',n);applyTheme(n);}
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(getStoredTheme()==='auto')applyTheme('auto');});
+applyTheme(getStoredTheme());
+
+// ============================================================
+// 站点名称管理
+// ============================================================
+let siteName=localStorage.getItem('tiku-site-name')||'Tiku-cfw';
+function applySiteName(name){siteName=(name||'Tiku-cfw').trim()||'Tiku-cfw';localStorage.setItem('tiku-site-name',siteName);document.title=siteName+' 管理面板';document.querySelectorAll('.site-name').forEach(e=>e.textContent=siteName);}
+applySiteName(siteName);
+
+// ============================================================
+// 统计时区（服务端设置同步，默认北京时间 UTC+8）
+// ============================================================
+let _tzMin=parseInt(localStorage.getItem('tiku-tz')||'')||480;
+function applyTzOffset(v){const n=parseInt(v,10);_tzMin=(Number.isFinite(n)&&n>=-720&&n<=840)?n:480;localStorage.setItem('tiku-tz',String(_tzMin));}
+function tzLabelJs(min){const s=min<0?'-':'+';const a=Math.abs(min);const h=Math.floor(a/60);const m=a%60;return 'UTC'+s+h+(m?':'+String(m).padStart(2,'0'):'');}
+
+// ============================================================
+// 路由
+// ============================================================
+const routes=['dashboard','questions','debug','keys','channels','logs','settings'];
+const routeTitles={dashboard:'仪表盘',questions:'题库管理',debug:'在线搜题',keys:'题库密钥',channels:'模型列表',logs:'搜索日志',settings:'系统设置'};
+function navigate(){const hash=location.hash.slice(2)||'dashboard';const route=routes.includes(hash)?hash:'dashboard';if(!isLoggedIn()){showLogin();return;}showMain();document.getElementById('page-title').textContent=routeTitles[route]||'';document.querySelectorAll('.nav-item').forEach(e=>{if(e.dataset.route===route){e.classList.add('bg-gray-100','dark:bg-gray-900','text-gray-900','dark:text-gray-100','font-medium');e.classList.remove('text-gray-600','dark:text-gray-400');}else{e.classList.remove('bg-gray-100','dark:bg-gray-900','text-gray-900','dark:text-gray-100','font-medium');e.classList.add('text-gray-600','dark:text-gray-400');}});const c=document.getElementById('page-content');c.innerHTML='<div class="page-enter"><p class="text-gray-400 text-sm">加载中...</p></div>';renderPage(route).then(html=>{c.innerHTML='<div class="page-enter">'+html+'</div>';closeSidebar();if(typeof pageInit==='function')pageInit(route);}).catch(e=>{c.innerHTML='<div class="page-enter"><p class="text-red-400 text-sm">'+(e.message||'加载失败')+'</p></div>';});}
+window.addEventListener('hashchange',navigate);
+
+// ============================================================
+// 登录状态
+// ============================================================
+function isLoggedIn(){return!!localStorage.getItem('tiku-token');}
+function showLogin(){document.getElementById('page-login').classList.remove('hidden');document.getElementById('app-main').classList.add('hidden');}
+function showMain(){document.getElementById('page-login').classList.add('hidden');document.getElementById('app-main').classList.remove('hidden');}
+function logout(){localStorage.removeItem('tiku-token');showLogin();}
+document.getElementById('login-form').addEventListener('submit',async(e)=>{e.preventDefault();const pw=document.getElementById('login-password').value;try{const r=await API.post('/api/admin/login',{password:pw});if(r.token){localStorage.setItem('tiku-token',r.token);location.hash='#/dashboard';navigate();}else{toast(r.msg||'登录失败','error');}}catch(err){toast(err.message||'登录失败','error');}});
+
+// ============================================================
+// 侧边栏/Toast/模态框
+// ============================================================
+function openSidebar(){document.getElementById('sidebar').classList.remove('-translate-x-full');document.getElementById('mobile-overlay').classList.remove('hidden');}
+function closeSidebar(){if(window.innerWidth<768){document.getElementById('sidebar').classList.add('-translate-x-full');document.getElementById('mobile-overlay').classList.add('hidden');}}
+function toast(msg,type='info'){const c=document.getElementById('toast-container');const colors={info:'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300',success:'border-gray-900 dark:border-gray-100 text-gray-900 dark:text-gray-100',error:'border-red-400 dark:border-red-600 text-red-600 dark:text-red-400'};const el=document.createElement('div');el.className='px-4 py-2.5 bg-white dark:bg-neutral-900 border rounded-lg text-sm shadow-sm '+colors[type]+' overlay-enter';el.textContent=msg;c.appendChild(el);setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .2s';setTimeout(()=>el.remove(),200);},2500);}
+function showModal(title,bodyHTML){document.getElementById('modal-container').innerHTML='<div class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4 overlay-enter" onclick="if(event.target===this)closeModal()"><div class="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-gray-800 rounded-lg w-full max-w-lg max-h-[85vh] overflow-y-auto page-enter"><div class="flex items-center justify-between px-5 py-3.5 border-b border-gray-200 dark:border-gray-800"><h3 class="text-sm font-medium">'+title+'</h3><button onclick="closeModal()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div><div class="p-5">'+bodyHTML+'</div></div></div>';}
+function closeModal(){document.getElementById('modal-container').innerHTML='';}
+function copyText(t){navigator.clipboard.writeText(t).catch(()=>{});}
+
+// ============================================================
+// 页面渲染
+// ============================================================
+async function renderPage(route){
+  switch(route){
+    case'dashboard':return await renderDashboard();
+    case'questions':return await renderQuestions();
+    case'debug':return renderDebug();
+    case'keys':return await renderKeys();
+    case'channels':return await renderChannels();
+    case'logs':return await renderLogs();
+    case'settings':return await renderSettings();
+    default:return'<p class="text-gray-500">页面不存在</p>';
+  }
+}
+function pageInit(route){}
+
+// ============================================================
+// 仪表盘
+// ============================================================
+function metricCard(label,value,detail){return '<div class="border border-gray-200 dark:border-gray-800 rounded-lg p-4"><p class="text-xs text-gray-500 dark:text-gray-400 mb-1.5">'+label+'</p><p class="metric-value">'+value+'</p><p class="text-xs text-gray-400 mt-1 truncate">'+(detail||'')+'</p></div>';}
+function trendChartSVG(rows){
+  if(!rows||rows.length===0)return '<div class="empty">暂无趋势数据</div>';
+  const W=760,H=176,PT=10,PB=20,PL=6,PR=6;
+  const iw=W-PL-PR,ih=H-PT-PB;
+  const maxReq=Math.max.apply(null,rows.map(r=>r.req||0).concat([1]));
+  const maxTok=Math.max.apply(null,rows.map(r=>r.tokens||0).concat([1]));
+  const n=rows.length;
+  const x=i=>PL+(i+0.5)*(iw/n);
+  const bw=Math.max(4,Math.min(26,iw/n*0.55));
+  let bars='',labels='',dots='';
+  const pts=[];
+  rows.forEach((r,i)=>{
+    const v=r.req||0;
+    const bh=v>0?Math.max(3,v/maxReq*ih):0;
+    bars+='<rect x="'+(x(i)-bw/2).toFixed(1)+'" y="'+(PT+ih-bh).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+bh.toFixed(1)+'" rx="2" class="tbar"><title>'+r.d+'  请求 '+v+' · AI '+(r.ai||0)+' · Tokens '+fmtTokens(r.tokens||0)+'</title></rect>';
+    const ty=PT+ih-((r.tokens||0)/maxTok)*ih;
+    pts.push([x(i),Math.max(PT,Math.min(PT+ih,ty))]);
+    const step=Math.ceil(n/7);
+    if(i%step===0||i===n-1)labels+='<text x="'+x(i).toFixed(1)+'" y="'+(H-6)+'" text-anchor="middle" class="tlabel">'+r.d.slice(5)+'</text>';
+  });
+  const line=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ');
+  dots=pts.map(p=>'<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="2.2" class="tdot"/>').join('');
+  return '<svg viewBox="0 0 '+W+' '+H+'" class="w-full" style="aspect-ratio:760/176;height:auto">'+bars+'<path d="'+line+'" class="tline"/>'+dots+labels+'</svg>';
+}
+async function renderDashboard(){
+  const d=await API.get('/api/admin/dashboard');
+  const s=d.stats||{};
+  const logs=d.recentLogs||[];
+  const types=d.typeDistribution||[];
+  const typeLabels={single:'单选题',multiple:'多选题',judgement:'判断题',completion:'填空题'};
+  const total=s.totalQuestions||0;
+  const tToday=s.todayTokens||{},tWeek=s.weekTokens||{};
+  let typeHTML=types.length>0?types.map(t=>{const pct=total>0?((t.count/total)*100).toFixed(0):0;return '<div><div class="flex justify-between text-xs mb-1"><span class="text-gray-600 dark:text-gray-400">'+esc(typeLabels[t.type]||t.type||'未知')+'</span><span class="text-gray-400 tnum">'+t.count+'</span></div><div class="usage-track"><div class="usage-fill" style="width:'+pct+'%"></div></div></div>';}).join(''):'<div class="empty">暂无数据</div>';
+  let logHTML=logs.length>0?logs.map(l=>'<div class="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-900 last:border-0"><div class="flex-1 min-w-0 mr-3"><p class="text-sm truncate '+(l.found?'text-gray-700 dark:text-gray-300':'text-gray-400')+'">'+esc(l.question)+'</p><p class="text-xs text-gray-400 mt-0.5">'+(l.fromCache?'缓存命中':(esc(l.channel||'AI 生成')+(l.model?' · '+esc(l.model):'')))+(l.tokens?' · '+fmtTokens(l.tokens)+' tokens':'')+' · '+fmtTime(l.time)+(l.error?' · '+esc(l.error):'')+'</p></div><span class="badge '+(l.found?'badge-ok':'badge-err')+' shrink-0">'+(l.found?'已找到':'未找到')+'</span></div>').join(''):'<div class="empty">暂无搜索记录</div>';
+  // 最近错误（近 7 天）
+  const errs=d.recentErrors||[];
+  const errHTML=errs.length>0?errs.map(e=>'<div class="py-2 border-b border-gray-100 dark:border-gray-900 last:border-0"><div class="flex items-center justify-between gap-2"><p class="text-sm truncate text-gray-700 dark:text-gray-300 flex-1 min-w-0">'+esc(e.question)+'</p><span class="text-xs text-gray-400 shrink-0">'+fmtTime(e.created_at)+'</span></div><p class="text-xs mt-0.5 '+(e.error?'text-red-500 dark:text-red-400':'text-gray-400')+'">'+(e.error?esc(String(e.error).slice(0,120)):'未找到答案')+(e.ai_channel?' · '+esc(e.ai_channel):'')+'</p></div>').join(''):'<div class="empty"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>运行正常，暂无错误</div>';
+  // 模型用量（近 7 天）
+  const usage=d.channelUsage||[];
+  const maxReq=usage.length>0?Math.max.apply(null,usage.map(u=>u.requests)):1;
+  const usageHTML=usage.length>0?usage.map(u=>{const sr=u.requests>0?Math.round(u.success/u.requests*100):0;return '<div class="py-2"><div class="flex items-center justify-between text-xs mb-1 gap-2"><span class="text-gray-700 dark:text-gray-300 truncate">'+esc(u.name)+'</span><span class="text-gray-400 tnum shrink-0">'+u.requests+' 次 · '+fmtTokens(u.tokens)+' tok · '+fmtMs(u.avgMs)+' · <span class="'+(sr>=95?'text-green-600 dark:text-green-400':'text-amber-600 dark:text-amber-400')+'">'+sr+'%</span></span></div><div class="usage-track"><div class="usage-fill" style="width:'+Math.round(u.requests/maxReq*100)+'%"></div></div></div>';}).join(''):'<div class="empty">近 7 天暂无 AI 调用</div>';
+  // 模型/API Key 概况
+  const chSum=d.channelSummary||{};
+  const chs=chSum.channels||[];
+  const sumBy=t=>{const r=chs.find(c=>c.type===t);return r?(r.enabled||0)+'/'+r.total:'0/0';};
+  
+  const tokenHint=s.tokensAvailable===false?' <span class="badge badge-warn">Token 统计未启用 · 运行迁移 0005</span>':'';
+  return '<div class="flex items-center justify-between mb-5 gap-2"><p class="text-xs text-gray-400">统计口径：今日 / 近 7 天（'+((d.timezone&&d.timezone.label)||'UTC+8')+'）</p><button onclick="navigate()" class="px-3 py-1.5 border border-gray-300 dark:border-gray-700 rounded-lg text-xs hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors">刷新</button></div>'
+  +'<div class="flex items-center justify-between mb-3"><h3 class="section-title">题库查询</h3></div>'
+  +'<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-6">'
+  +metricCard('题目总数',(s.totalQuestions||0).toLocaleString(),'今日新增 '+(s.todayNew||0))
+  +metricCard('今日查询',(s.todayRequests||0).toLocaleString(),'缓存命中 '+(s.todayCached||0)+' · AI '+(s.todayAI||0))
+  +metricCard('7 天查询',(s.weekRequests||0).toLocaleString(),'缓存命中 '+(s.weekCached||0)+' · AI 生成 '+(s.weekAI||0)+' · 失败 '+((s.weekRequests||0)-(s.weekCached||0)-(s.weekAI||0)))
+  +metricCard('7 天命中率',s.hitRate||'0%','今日 '+(s.todayHitRate||'0%'))
+  +'</div>'
+  +'<div class="flex items-center justify-between mb-3 gap-2 flex-wrap"><h3 class="section-title">Token 用量</h3><span class="text-xs text-gray-400">纯文本 '+sumBy('text')+' · 视觉(文本+图片) '+sumBy('vision')+' '+tokenHint+'</span></div>'
+  +'<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 mb-4">'
+  +metricCard('今日 Tokens',fmtTokens(tToday.total),'输入 '+fmtTokens(tToday.prompt)+' · 输出 '+fmtTokens(tToday.completion))
+  +metricCard('7 天 Tokens',fmtTokens(tWeek.total),'输入 '+fmtTokens(tWeek.prompt)+' · 输出 '+fmtTokens(tWeek.completion))
+  +metricCard('7 天 AI 调用',(s.weekAI||0).toLocaleString(),'今日 '+(s.todayAI||0)+' 次')
+  +metricCard('AI 平均耗时',fmtMs(s.avgAiLatencyMs||0),'每题平均 '+fmtTokens(s.avgTokensPerAI||0)+' tokens')
+  +'</div>'
+  +'<div class="border border-gray-200 dark:border-gray-800 rounded-lg p-4 mb-6"><h3 class="text-sm font-medium mb-2">模型用量 · 近 7 天</h3>'+usageHTML+'</div>'
+  +'<div class="border border-gray-200 dark:border-gray-800 rounded-lg p-4 mb-6"><div class="flex items-center justify-between mb-3"><h3 class="text-sm font-medium">近 14 天趋势</h3><div class="flex items-center gap-4 text-xs text-gray-400"><span class="flex items-center gap-1.5"><span class="inline-block w-2.5 h-2.5 rounded-sm" style="background:rgba(107,114,128,.35)"></span>请求</span><span class="flex items-center gap-1.5"><span class="inline-block w-4 h-0.5 bg-current rounded"></span>Tokens</span></div></div>'+trendChartSVG(d.trend||[])+'</div>'
+  +'<div class="grid grid-cols-1 lg:grid-cols-3 gap-4"><div class="border border-gray-200 dark:border-gray-800 rounded-lg p-4"><h3 class="text-sm font-medium mb-4">题型分布</h3><div class="space-y-3">'+typeHTML+'</div></div><div class="border border-gray-200 dark:border-gray-800 rounded-lg p-4"><h3 class="text-sm font-medium mb-4">最近搜索</h3><div class="space-y-2.5">'+logHTML+'</div></div><div class="border border-gray-200 dark:border-gray-800 rounded-lg p-4"><h3 class="text-sm font-medium mb-4">最近错误 · 近 7 天</h3><div>'+errHTML+'</div></div></div>';
+}
+
+// ============================================================
+// 题库管理
+// ============================================================
+let _qPage=1;let _qSearch='';let _qType='';
+async function renderQuestions(){
+  const search=_qSearch;const type=_qType;
+  const d=await API.get('/api/admin/questions?page='+_qPage+'&size=10'+(search?'&search='+encodeURIComponent(search):'')+(type?'&type='+type:''));
+  const qs=d.data||[];
+  const totalPages=Math.ceil((d.total||0)/10);
+  const rows=qs.map(q=>'<tr class="border-b border-gray-100 dark:border-gray-900 last:border-0 hover:bg-gray-50 dark:hover:bg-neutral-900/50"><td class="px-4 py-2.5 max-w-xs"><p class="truncate text-gray-700 dark:text-gray-300">'+esc(q.question)+'</p><p class="text-xs text-gray-400 sm:hidden mt-0.5">'+esc(q.type||'')+' · '+esc(q.answer)+'</p></td><td class="px-3 py-2.5 hidden sm:table-cell text-gray-500 dark:text-gray-400">'+esc(q.type||'')+'</td><td class="px-3 py-2.5 hidden md:table-cell font-mono text-xs text-gray-600 dark:text-gray-400">'+esc(q.answer)+'</td><td class="px-3 py-2.5 hidden lg:table-cell"><span class="badge '+(q.source==='manual'?'border border-gray-900 dark:border-gray-100':'badge-muted')+'">'+(q.source==='ai'?'AI':q.source==='import'?'导入':'手动')+'</span></td><td class="px-3 py-2.5 hidden lg:table-cell text-gray-400">'+(q.hit_count||0)+'</td><td class="px-4 py-2.5 text-right"><button onclick="showEditQuestionModal(\''+q.id+'\')" class="text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 mr-2 text-xs">编辑</button><button onclick="delQuestion(\''+q.id+'\')" class="text-gray-500 hover:text-red-500 text-xs">删除</button></td></tr>').join('');
+  return '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4"><div class="flex items-center gap-2 flex-1"><input type="text" id="q-search" placeholder="搜索题目..." value="'+esc(search)+'" onkeydown="if(event.key===\'Enter\'){_qSearch=this.value;_qPage=1;navigate();}" class="flex-1 max-w-xs px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"><select id="q-type-filter" onchange="_qType=this.value;_qPage=1;navigate()" class="px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm"><option value=""'+(type===''?' selected':'')+'>全部题型</option><option value="single"'+(type==='single'?' selected':'')+'>单选题</option><option value="multiple"'+(type==='multiple'?' selected':'')+'>多选题</option><option value="judgement"'+(type==='judgement'?' selected':'')+'>判断题</option><option value="completion"'+(type==='completion'?' selected':'')+'>填空题</option></select></div><div class="flex items-center gap-2"><button onclick="showImportModal()" class="px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors">导入</button><button onclick="exportQuestions()" class="px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors">导出</button><button onclick="showAddQuestionModal()" class="px-3 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium hover:bg-gray-700 dark:hover:bg-gray-300 transition-colors">添加</button></div></div><div class="border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-neutral-900"><th class="text-left font-medium px-4 py-2.5 text-gray-500 dark:text-gray-400">题目</th><th class="text-left font-medium px-3 py-2.5 text-gray-500 hidden sm:table-cell">题型</th><th class="text-left font-medium px-3 py-2.5 text-gray-500 hidden md:table-cell">答案</th><th class="text-left font-medium px-3 py-2.5 text-gray-500 hidden lg:table-cell">来源</th><th class="text-left font-medium px-3 py-2.5 text-gray-500 hidden lg:table-cell">命中</th><th class="text-right font-medium px-4 py-2.5 text-gray-500">操作</th></tr></thead><tbody>'+rows+'</tbody></table></div></div><div class="flex items-center justify-between mt-4 text-sm"><span class="text-gray-400">共 '+(d.total||0)+' 条</span><div class="flex items-center gap-1"><button onclick="_qPage='+(Math.max(1,_qPage-1))+';navigate()" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs '+( _qPage<=1?'text-gray-400 cursor-not-allowed':'hover:bg-gray-50 dark:hover:bg-gray-900')+'">上一页</button><span class="px-3 py-1 text-gray-600 dark:text-gray-400">'+_qPage+' / '+totalPages+'</span><button onclick="_qPage='+( _qPage>=totalPages?totalPages:_qPage+1)+';navigate()" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs '+( _qPage>=totalPages?'text-gray-400 cursor-not-allowed':'hover:bg-gray-50 dark:hover:bg-gray-900')+'">下一页</button></div></div>';
+}
+function showImportModal(){showModal('导入题目','<div class="space-y-4"><div><label class="block text-sm font-medium mb-1.5">格式</label><div class="flex gap-2"><label class="flex items-center gap-1.5 text-sm cursor-pointer"><input type="radio" name="format" value="json" checked> JSON</label><label class="flex items-center gap-1.5 text-sm cursor-pointer"><input type="radio" name="format" value="csv"> CSV</label></div></div><div><label class="block text-sm font-medium mb-1.5">粘贴内容</label><textarea id="import-content" rows="8" placeholder=\'[{"question":"...","answer":"...","type":"single"}]\' class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></textarea></div><div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900">取消</button><button onclick="doImport()" class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium">导入</button></div></div>');}
+async function doImport(){const fmt=document.querySelector('input[name=format]:checked').value;const content=document.getElementById('import-content').value;if(!content.trim()){toast('内容不能为空','error');return;}try{const r=await API.post('/api/admin/questions/import',{format:fmt,content});toast(r.msg||'导入成功','success');closeModal();navigate();}catch(e){toast(e.message,'error');}}
+async function exportQuestions(){
+  // 带 Authorization 的 fetch + blob 下载（window.open 无法携带 Bearer，会 401）
+  try{
+    const res=await fetch('/api/admin/questions/export?format=json',{headers:{'Authorization':'Bearer '+(localStorage.getItem('tiku-token')||'')}});
+    if(!res.ok)throw new Error('导出失败（'+res.status+'）');
+    const blob=await res.blob();
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download='questions.json';document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('已导出','success');
+  }catch(e){toast(e.message||'导出失败','error');}
+}
+function showAddQuestionModal(){showModal('添加题目',editQuestionHTML({}));}
+async function showEditQuestionModal(id){try{const q=await API.get('/api/admin/questions/'+id);showModal('编辑题目',editQuestionHTML(q));}catch(e){toast(e.message,'error');}}
+function editQuestionHTML(q){const safe=s=>(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');return '<div class="space-y-4"><div><label class="block text-sm font-medium mb-1.5">题目</label><textarea id="q-question" rows="3" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors" placeholder="请输入题目内容">'+safe(q.question)+'</textarea></div><div class="grid grid-cols-2 gap-3"><div><label class="block text-sm font-medium mb-1.5">题型</label><select id="q-type" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm"><option value="single" '+(q.type==='single'?'selected':'')+'>单选题</option><option value="multiple" '+(q.type==='multiple'?'selected':'')+'>多选题</option><option value="judgement" '+(q.type==='judgement'?'selected':'')+'>判断题</option><option value="completion" '+(q.type==='completion'?'selected':'')+'>填空题</option></select></div><div><label class="block text-sm font-medium mb-1.5">答案</label><input type="text" id="q-answer" value="'+safe(q.answer)+'" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-900 dark:focus:border-gray-100 transition-colors" placeholder="多选用 # 分隔"></div></div><div><label class="block text-sm font-medium mb-1.5">选项（可选）</label><textarea id="q-options" rows="3" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors" placeholder="A. 选项一&#10;B. 选项二">'+safe(q.options)+'</textarea></div><div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900">取消</button><button onclick="saveQuestion('+(q.id?'\''+q.id+'\'':'null')+')" class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium">保存</button></div></div>';}
+async function saveQuestion(id){const question=document.getElementById('q-question').value.trim();const answer=document.getElementById('q-answer').value.trim();const type=document.getElementById('q-type').value;const options=document.getElementById('q-options').value.trim();if(!question||!answer){toast('题目和答案不能为空','error');return;}try{if(id){await API.put('/api/admin/questions/'+id,{question,answer,type,options});}else{await API.post('/api/admin/questions',{question,answer,type,options});}toast('保存成功','success');closeModal();navigate();}catch(e){toast(e.message,'error');}}
+async function delQuestion(id){if(!confirm('确认删除？'))return;try{await API.del('/api/admin/questions/'+id);toast('已删除','info');navigate();}catch(e){toast(e.message,'error');}}
+
+// ============================================================
+// 在线搜题
+// ============================================================
+function renderDebug(){
+  return '<div class="max-w-3xl mx-auto space-y-4">'
+  +'<div class="border border-gray-200 dark:border-gray-800 rounded-lg p-5">'
+  +'<h3 class="text-sm font-medium mb-1">在线搜题</h3>'
+  +'<p class="text-xs text-gray-400 mb-4">走完整生产链路（缓存查询 → 模型调度 → 结果落库），结果将写入题库与搜索日志</p>'
+  +'<div class="space-y-3">'
+  +'<div><label class="block text-sm font-medium mb-1.5">题目</label><textarea id="dbg-title" rows="3" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors" placeholder="输入题目内容"></textarea></div>'
+  +'<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">'
+  +'<div><label class="block text-sm font-medium mb-1.5">题型（可选）</label><select id="dbg-type" class="w-full h-[60px] px-3 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"><option value="">不指定</option><option value="single">单选题</option><option value="multiple">多选题</option><option value="judgement">判断题</option><option value="completion">填空题</option></select></div>'
+  +'<div><label class="block text-sm font-medium mb-1.5">选项（可选，换行分隔）</label><textarea id="dbg-options" class="w-full h-[60px] px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors" placeholder="A. 选项一&#10;B. 选项二"></textarea></div>'
+  +'</div>'
+  +'<div><label class="block text-sm font-medium mb-1.5">图片 URL（可选，每行一个，走支持视觉的模型）</label><textarea id="dbg-images" rows="2" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono" placeholder="https://..."></textarea></div>'
+  +'<div class="flex justify-end"><button id="dbg-btn" onclick="doDebugSearch()" class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium hover:bg-gray-700 dark:hover:bg-gray-300 transition-colors">开始搜题</button></div>'
+  +'</div></div>'
+  +'<div id="dbg-result"></div></div>';
+}
+async function doDebugSearch(){
+  const title=document.getElementById('dbg-title').value.trim();
+  if(!title){toast('题目不能为空','error');return;}
+  const btn=document.getElementById('dbg-btn');
+  btn.disabled=true;btn.innerHTML='<span class="spin"></span>&nbsp;搜索中…';
+  try{
+    const r=await API.post('/api/admin/debug/search',{title,type:document.getElementById('dbg-type').value||undefined,options:document.getElementById('dbg-options').value.trim()||undefined,images:document.getElementById('dbg-images').value.split('\n').map(s=>s.trim()).filter(Boolean)});
+    renderDebugResult(r.result||{});
+  }catch(e){toast(e.message,'error');}
+  btn.disabled=false;btn.textContent='开始搜题';
+}
+function renderDebugResult(r){
+  const box=document.getElementById('dbg-result');
+  const usage=r.usage?('输入 '+fmtTokens(r.usage.promptTokens)+' · 输出 '+fmtTokens(r.usage.completionTokens)+' · 合计 '+fmtTokens(r.usage.totalTokens)):'接口未返回 usage';
+  box.innerHTML='<div class="border border-gray-200 dark:border-gray-800 rounded-lg p-5 page-enter space-y-4">'
+  +'<div class="flex items-center gap-2 flex-wrap"><span class="badge '+(r.found?'badge-ok':'badge-err')+'">'+(r.found?'已找到':'未找到')+'</span><span class="badge badge-muted">'+(r.fromCache?'缓存命中':'AI 生成')+'</span>'+(r.channel?'<span class="badge badge-muted">'+esc(r.channel)+'</span>':'')+(r.model?'<span class="badge badge-muted">'+esc(r.model)+'</span>':'')+(r.httpStatus?'<span class="badge badge-muted">HTTP '+r.httpStatus+'</span>':'')+(r.errorType?errorTypeBadge(r.errorType):'')+'<span class="text-xs text-gray-400 tnum ml-1">'+fmtMs(r.durationMs||0)+' · Tokens '+usage+'</span></div>'
+  +(r.answer?'<div><span class="text-xs text-gray-400 block mb-1">答案</span><p class="text-sm font-mono text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-neutral-900 border border-gray-100 dark:border-gray-800 rounded-lg p-3 whitespace-pre-wrap break-all">'+esc(r.answer)+'</p></div>':'')
+  +(r.error?'<div><span class="text-xs text-gray-400 block mb-1">错误</span><p class="text-sm text-red-500 break-all">'+esc(r.error)+'</p></div>':'')
+  +attemptsBlock(r.attempts?JSON.stringify(r.attempts):null)
+  +'<details><summary class="cursor-pointer text-xs text-gray-500 dark:text-gray-400">AI 原始请求（信封）</summary><div class="mt-2">'+envelopeBlock('AI 请求',r.rawRequest)+'</div></details>'
+  +'<details><summary class="cursor-pointer text-xs text-gray-500 dark:text-gray-400">AI 原始响应（信封）</summary><div class="mt-2">'+envelopeBlock('AI 响应',r.rawResponse)+'</div></details>'
+  +'</div>';
+}
+
+// ============================================================
+// 题库密钥
+// ============================================================
+async function renderKeys(){
+  const d=await API.get('/api/admin/keys');
+  const keys=d.data||[];
+  _keysData=keys;
+  const cards=keys.map(k=>'<div class="border border-gray-200 dark:border-gray-800 rounded-lg p-4"><div class="flex items-start justify-between gap-3 mb-3"><div class="flex-1 min-w-0"><div class="flex items-center gap-2 mb-1"><span class="text-sm font-medium">'+esc(k.name||'未命名')+'</span><span class="badge '+(k.enabled?'badge-ok':'badge-err')+'">'+(k.enabled?'启用':'禁用')+'</span></div><div class="flex items-center gap-2"><code class="text-xs font-mono text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-neutral-900 px-2 py-1 rounded">'+esc(k.key)+'</code><button onclick="copyText(\''+esc(k.key)+'\');toast(\'已复制密钥\',\'success\')" class="text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 text-xs">复制</button></div></div><div class="flex gap-1 shrink-0"><button onclick="copyOCSConfig(\''+k.id+'\')" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs hover:bg-gray-50 dark:hover:bg-gray-900">复制 OCS 配置</button><button onclick="showEditKeyModal(\''+k.id+'\')" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs hover:bg-gray-50 dark:hover:bg-gray-900">编辑</button><button onclick="delKey(\''+k.id+'\')" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs hover:bg-gray-50 dark:hover:bg-gray-900 text-red-500">删除</button></div></div>'+'<div class="flex items-center justify-between pt-3 mt-3 border-t border-gray-100 dark:border-gray-900"><div><p class="text-sm">分享 OCS 配置</p><p class="text-xs text-gray-400">免登录打开链接查看配置</p></div><input type="checkbox" class="switch" id="ks-'+k.id+'" '+(k.share_enabled?'checked':'')+' onchange="toggleKeyShare(\''+k.id+'\',this.checked)"></div>'+'<div id="kslink-'+k.id+'" class="mt-2 flex items-center gap-2 '+(k.share_enabled&&k.share_token?'':'hidden')+'"><code id="kslinktxt-'+k.id+'" class="flex-1 min-w-0 truncate font-mono text-xs text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-neutral-900 px-2 py-1 rounded">'+esc(k.share_enabled&&k.share_token?location.origin+'/share.html?token='+k.share_token:'')+'</code><button onclick="copyShareLink(\''+k.id+'\')" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs hover:bg-gray-50 dark:hover:bg-gray-900 shrink-0">复制链接</button></div>'+'<div class="flex items-center gap-4 text-xs text-gray-400"><span>使用 '+(k.use_count||0)+' 次</span><span>最后使用 '+(k.last_used?fmtTime(k.last_used):'从未')+'</span><span>过期：'+(k.expires_at?k.expires_at:'永久')+'</span></div></div>').join('');
+  return '<div class="flex justify-between items-center mb-4"><p class="text-sm text-gray-500">共 '+keys.length+' 个密钥</p><button onclick="showCreateKeyModal()" class="px-3 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium hover:bg-gray-700 dark:hover:bg-gray-300 transition-colors">创建密钥</button></div><div class="space-y-3">'+(cards||'<p class="text-sm text-gray-400">暂无密钥</p>')+'</div>';
+}
+let _keysData=[];
+function showCreateKeyModal(){showModal('创建题库密钥','<div class="space-y-4"><div><label class="block text-sm font-medium mb-1.5">备注名</label><input type="text" id="k-name" placeholder="如：主力密钥" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div><div><label class="block text-sm font-medium mb-1.5">过期时间（可选）</label><input type="date" id="k-expires" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"><p class="text-xs text-gray-400 mt-1">留空表示永不过期</p></div><div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900">取消</button><button onclick="createKey()" class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium">创建</button></div></div>');}
+async function createKey(){const name=document.getElementById('k-name').value;const expires_at=document.getElementById('k-expires').value||undefined;try{const r=await API.post('/api/admin/keys',{name,expires_at});toast('密钥已创建: '+r.key,'success');closeModal();navigate();}catch(e){toast(e.message,'error');}}
+function showEditKeyModal(id){const k=_keysData.find(x=>x.id===id)||{};showModal('编辑密钥','<div class="space-y-4"><div><label class="block text-sm font-medium mb-1.5">备注名</label><input type="text" id="k-name" value="'+esc(k.name||'')+'" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div><div><label class="block text-sm font-medium mb-1.5">密钥</label><input type="text" value="'+esc(k.key)+'" readonly class="w-full px-3 py-2 bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-gray-800 rounded-lg text-sm font-mono text-gray-500"></div><div class="flex items-center gap-2"><input type="checkbox" class="switch" id="k-enabled" '+(k.enabled?'checked':'')+'><label for="k-enabled" class="text-sm">启用</label></div><div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900">取消</button><button onclick="updateKey(\''+k.id+'\')" class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium">保存</button></div></div>');}
+async function updateKey(id){const name=document.getElementById('k-name').value;const enabled=document.getElementById('k-enabled').checked?1:0;try{await API.put('/api/admin/keys/'+id,{name,enabled});toast('已保存','success');closeModal();navigate();}catch(e){toast(e.message,'error');}}
+async function delKey(id){if(!confirm('确认删除？'))return;try{await API.del('/api/admin/keys/'+id);toast('已删除','info');navigate();}catch(e){toast(e.message,'error');}}
+async function copyOCSConfig(id){try{const r=await API.get('/api/admin/keys/'+id+'/ocs-config');copyText(r.config);toast('OCS 配置已复制','success');}catch(e){toast(e.message,'error');}}
+async function toggleKeyShare(id,on){const v=on?1:0;try{const r=await API.put('/api/admin/keys/'+id,{share_enabled:v});const k=_keysData.find(x=>x.id===id);if(k){k.share_enabled=(r.share_enabled!==undefined)?r.share_enabled:v;k.share_token=r.share_token||null;updateShareUI(id,k.share_enabled,k.share_token);}toast(v?'已开启分享，链接已生成':'已关闭分享，链接已失效',v?'success':'info');}catch(e){toast(e.message||'操作失败','error');navigate();}}
+function updateShareUI(id,on,token){const cb=document.getElementById('ks-'+id);if(cb)cb.checked=!!on;const row=document.getElementById('kslink-'+id);if(!row)return;if(on&&token){row.classList.remove('hidden');const t=document.getElementById('kslinktxt-'+id);if(t)t.textContent=location.origin+'/share.html?token='+token;}else{row.classList.add('hidden');}}
+function copyShareLink(id){copyText(document.getElementById('kslinktxt-'+id).textContent||'');toast('分享链接已复制','success');}
+
+// ============================================================
+// ============================================================
+// 模型列表（模型条目：一个条目 = 端点 + 模型 + 单个 API Key + 权重）
+// ============================================================
+async function renderChannels(){
+  const d=await API.get('/api/admin/channels');
+  const chs=d.data||[];
+  _channelsData=chs;
+  const channelCards=chs.map(c=>{
+    const cooling=!!(c.disabled_until&&new Date(c.disabled_until.replace(' ','T')+(c.disabled_until.includes('Z')?'':'Z'))>new Date());
+    const statusBadge=cooling?'<span class="badge badge-warn">熔断冷却中</span>':(c.enabled?'<span class="badge badge-ok">启用</span>':'<span class="badge badge-err">禁用</span>');
+    const capBadges=c.type==='vision'?'<span class="badge badge-muted">文本</span><span class="badge badge-warn">图片</span>':'<span class="badge badge-muted">文本</span>';
+    const thinkBadge=c.thinking_level?'<span class="badge badge-muted">'+(THINKING_LABELS[c.thinking_level]||c.thinking_level)+'</span>':'';
+    const keyMasked=c.api_key?(c.api_key.length>12?c.api_key.slice(0,6)+'…'+c.api_key.slice(-4):c.api_key):'未配置';
+    return '<div class="border border-gray-200 dark:border-gray-800 rounded-lg p-4"><div class="flex items-start justify-between gap-3"><div class="flex-1 min-w-0"><div class="flex items-center gap-2 mb-1 flex-wrap"><span class="text-sm font-medium">'+esc(c.name)+'</span>'+capBadges+thinkBadge+statusBadge+'</div><div class="flex items-center gap-4 text-xs text-gray-400 mt-1 flex-wrap"><span>模型 ID：'+esc(c.model)+'</span><span>权重：'+(c.weight||1)+'</span><span>使用 '+(c.use_count||0)+' 次</span><span>连续失败 '+(c.fail_count||0)+'</span></div><div class="flex items-center gap-4 text-xs text-gray-400 mt-0.5 flex-wrap"><span class="truncate">API：'+esc(c.base_url)+'</span><span class="shrink-0">Key：<code class="font-mono">'+esc(keyMasked)+'</code></span></div></div><div class="flex gap-1 shrink-0 flex-wrap justify-end"><button id="ctest-btn-'+c.id+'" onclick="testChannel(\''+c.id+'\')" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors">测试</button>'+(cooling?'<button onclick="recoverChannel(\''+c.id+'\')" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs hover:bg-gray-50 dark:hover:bg-gray-900 transition-colors">恢复</button>':'')+'<button onclick="showEditChannelModal(\''+c.id+'\')" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs hover:bg-gray-50 dark:hover:bg-gray-900">编辑</button><button onclick="delChannel(\''+c.id+'\')" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs hover:bg-gray-50 dark:hover:bg-gray-900 text-red-500">删除</button></div></div><div id="ctest-'+c.id+'"></div></div>';
+  }).join('');
+  return '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4"><div class="text-xs text-gray-400 max-w-xl">图题仅调度带「图片」标签的模型；纯文本题默认全量模型参与（可在系统设置限定仅纯文本）。权重越高被选中概率越大；同一模型配多个 Key = 复制条目设相同权重；失败达阈值自动熔断，冷却后自动恢复。</div><button onclick="showCreateChannelModal()" class="px-3 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium hover:bg-gray-700 dark:hover:bg-gray-300 transition-colors shrink-0">添加模型</button></div><div class="space-y-3">'+(channelCards||'<p class="text-sm text-gray-400">暂无模型</p>')+'</div>';
+}
+let _channelsData=[];
+// 附加请求参数预设（混合推理模型关闭思考——快、省 token，避免思考耗尽 max_tokens 导致空输出）
+const EXTRA_PARAM_PRESETS=[['Qwen3','{"enable_thinking": false}'],['GLM/豆包','{"thinking": {"type": "disabled"}}'],['OpenAI o系','{"reasoning_effort": "minimal"}']];
+function fillExtraParams(i){document.getElementById('c-extraparams').value=EXTRA_PARAM_PRESETS[i][1];}
+// 思考等级（推理模型）：按模型 ID 自动映射厂商思考参数，与附加参数同键时以附加参数为准
+function thinkingLevelFieldHTML(v){const opts=[['','默认（跟随厂商）'],['off','关闭思考'],['low','低'],['medium','中'],['high','高']].map(o=>'<option value="'+o[0]+'"'+((v||'')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('');return '<div><label class="block text-sm font-medium mb-1.5">思考等级（推理模型）</label><select id="c-thinking" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors">'+opts+'</select><p class="text-xs text-gray-400 mt-1">按模型 ID 自动映射厂商参数（qwen→enable_thinking、GLM/豆包→thinking、其余→reasoning_effort）；非推理模型保持默认；与附加参数同键时以附加参数为准</p></div>';}
+const THINKING_LABELS={off:'思考·关',low:'思考·低',medium:'思考·中',high:'思考·高'};
+function extraParamsFieldHTML(v){const presets=EXTRA_PARAM_PRESETS.map((p,i)=>'<button type="button" onclick="fillExtraParams('+i+')" class="px-2 py-0.5 mr-1 mb-1 border border-gray-300 dark:border-gray-700 rounded text-xs hover:bg-gray-50 dark:hover:bg-gray-900">'+p[0]+'</button>').join('');return '<div><label class="block text-sm font-medium mb-1.5">附加请求参数（JSON，可选）</label><textarea id="c-extraparams" rows="2" placeholder="{&quot;enable_thinking&quot;: false}" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-900 dark:focus:border-gray-100 transition-colors">'+esc(v||'')+'</textarea><p class="text-xs text-gray-400 mt-1">合并进请求体（不能覆盖 model/messages/temperature/max_tokens）。混合推理模型建议按厂商预设关闭思考：'+presets+'</p></div>';}
+function showCreateChannelModal(){showModal('添加模型','<div class="space-y-4"><div><label class="block text-sm font-medium mb-1.5">模型名称</label><input type="text" id="c-name" placeholder="如：OpenAI 文本" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div><div class="grid grid-cols-2 gap-3"><div><label class="block text-sm font-medium mb-1.5">支持视觉</label><div class="flex items-center gap-2 h-[38px]"><input type="checkbox" class="switch" id="c-vision"><label for="c-vision" class="text-sm">可答带图题目</label></div><p class="text-xs text-gray-400 mt-1">开启后既答文本题也答图题</p></div><div><label class="block text-sm font-medium mb-1.5">权重（越高被选中概率越大）</label><input type="number" id="c-weight" value="1" min="1" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div></div><div><label class="block text-sm font-medium mb-1.5">API 地址</label><input type="text" id="c-baseurl" value="https://api.openai.com/v1" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div><div><label class="block text-sm font-medium mb-1.5">模型 ID</label><input type="text" id="c-model" placeholder="如 gpt-4o-mini" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div><div><label class="block text-sm font-medium mb-1.5">API Key</label><input type="text" id="c-apikey" placeholder="sk-..." class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-900 dark:focus:border-gray-100 transition-colors"><p class="text-xs text-gray-400 mt-1">每个模型条目自带一个 Key；多 Key 请复制条目</p></div><div class="grid grid-cols-2 gap-3"><div><label class="block text-sm font-medium mb-1.5">Temperature</label><input type="number" id="c-temp" value="0.7" step="0.1" min="0" max="2" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div><div><label class="block text-sm font-medium mb-1.5">Max Tokens</label><input type="number" id="c-maxtokens" value="4096" min="1" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div></div>'+thinkingLevelFieldHTML('')+extraParamsFieldHTML('')+'<div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900">取消</button><button onclick="createChannel()" class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium">创建</button></div></div>');}
+async function createChannel(){const name=document.getElementById('c-name').value;const type=document.getElementById('c-vision').checked?'vision':'text';const base_url=document.getElementById('c-baseurl').value;const model=document.getElementById('c-model').value;const api_key=document.getElementById('c-apikey').value.trim();const weight=parseInt(document.getElementById('c-weight').value)||1;const tParsed=parseFloat(document.getElementById('c-temp').value);const temperature=Number.isFinite(tParsed)?tParsed:0.7;const max_tokens=parseInt(document.getElementById('c-maxtokens').value)||4096;const thinking_level=document.getElementById('c-thinking').value;const extra_params=document.getElementById('c-extraparams').value.trim();if(!name||!base_url||!model||!api_key){toast('请填写完整（含 API Key）','error');return;}try{await API.post('/api/admin/channels',{name,type,base_url,model,api_key,weight,temperature,max_tokens,thinking_level,extra_params});toast('模型已创建','success');closeModal();navigate();}catch(e){toast(e.message,'error');}}
+function showEditChannelModal(id){const c=_channelsData.find(x=>x.id===id)||{};showModal('编辑模型','<div class="space-y-4"><div><label class="block text-sm font-medium mb-1.5">模型名称</label><input type="text" id="c-name" value="'+esc(c.name||'')+'" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div><div class="grid grid-cols-2 gap-3"><div><label class="block text-sm font-medium mb-1.5">支持视觉</label><div class="flex items-center gap-2 h-[38px]"><input type="checkbox" class="switch" id="c-vision" '+(c.type==='vision'?'checked':'')+'><label for="c-vision" class="text-sm">可答带图题目</label></div><p class="text-xs text-gray-400 mt-1">开启后既答文本题也答图题</p></div><div><label class="block text-sm font-medium mb-1.5">权重</label><input type="number" id="c-weight" value="'+(c.weight||1)+'" min="1" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm"></div></div><div><label class="block text-sm font-medium mb-1.5">API 地址</label><input type="text" id="c-baseurl" value="'+esc(c.base_url||'')+'" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono"></div><div><label class="block text-sm font-medium mb-1.5">模型 ID</label><input type="text" id="c-model" value="'+esc(c.model||'')+'" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono"></div><div><label class="block text-sm font-medium mb-1.5">API Key</label><input type="text" id="c-apikey" value="'+esc(c.api_key||'')+'" placeholder="sk-..." class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-900 dark:focus:border-gray-100 transition-colors"></div><div class="grid grid-cols-2 gap-3"><div><label class="block text-sm font-medium mb-1.5">Temperature</label><input type="number" id="c-temp" value="'+(c.temperature!=null?c.temperature:0.7)+'" step="0.1" min="0" max="2" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm"></div><div><label class="block text-sm font-medium mb-1.5">Max Tokens</label><input type="number" id="c-maxtokens" value="'+(c.max_tokens||4096)+'" min="1" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm"></div></div><div class="flex items-center gap-2"><input type="checkbox" id="c-enabled" '+(c.enabled?'checked':'')+'><label for="c-enabled" class="text-sm">启用</label></div>'+thinkingLevelFieldHTML(c.thinking_level)+extraParamsFieldHTML(c.extra_params)+'<div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900">取消</button><button onclick="updateChannel(\''+c.id+'\')" class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium">保存</button></div></div>');}
+async function updateChannel(id){const name=document.getElementById('c-name').value;const type=document.getElementById('c-vision').checked?'vision':'text';const base_url=document.getElementById('c-baseurl').value;const model=document.getElementById('c-model').value;const api_key=document.getElementById('c-apikey').value.trim();const weight=parseInt(document.getElementById('c-weight').value)||1;const tParsed=parseFloat(document.getElementById('c-temp').value);const temperature=Number.isFinite(tParsed)?tParsed:0.7;const max_tokens=parseInt(document.getElementById('c-maxtokens').value)||4096;const enabled=document.getElementById('c-enabled').checked?1:0;const thinking_level=document.getElementById('c-thinking').value;const extra_params=document.getElementById('c-extraparams').value.trim();const payload={name,type,base_url,model,weight,temperature,max_tokens,enabled,thinking_level,extra_params};if(api_key)payload.api_key=api_key;try{await API.put('/api/admin/channels/'+id,payload);toast('已保存','success');closeModal();navigate();}catch(e){toast(e.message,'error');}}
+async function delChannel(id){if(!confirm('确认删除此模型条目？'))return;try{await API.del('/api/admin/channels/'+id);toast('已删除','info');navigate();}catch(e){toast(e.message,'error');}}
+async function recoverChannel(id){try{await API.post('/api/admin/channels/'+id+'/recover',{});toast('已恢复，重新参与调度','success');navigate();}catch(e){toast(e.message,'error');}}
+async function testChannel(id){
+  const btn=document.getElementById('ctest-btn-'+id);
+  if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>&nbsp;测试中…';}
+  const box=document.getElementById('ctest-'+id);
+  try{
+    const r=await API.post('/api/admin/channels/'+id+'/test',{});
+    const k=r.key||{};
+    const row='<div class="flex items-center gap-2 text-xs py-1 min-w-0"><span class="badge '+(k.ok?'badge-ok':'badge-err')+' shrink-0">'+(k.ok?'正常':'失败')+'</span><code class="font-mono text-gray-500 dark:text-gray-400 truncate shrink-0">'+esc(k.masked||'')+'</code>'+(k.ok?'<span class="text-gray-400 tnum shrink-0">'+k.latency_ms+'ms'+(k.model?' · '+esc(k.model):'')+'</span>':(k.error?'<span class="text-red-500 dark:text-red-400 truncate flex-1 min-w-0" title="'+esc(k.error)+'">'+esc(k.error)+'</span>':''))+'</div>';
+    if(box)box.innerHTML='<div class="mt-3 pt-2 border-t border-gray-100 dark:border-gray-900"><p class="text-xs text-gray-400 mb-1">连通性测试'+(k.ok?'（已自动清除失败计数与冷却）':'')+' · <button onclick="navigate()" class="underline hover:text-gray-600 dark:hover:text-gray-300">刷新列表</button></p>'+row+'</div>';
+    toast(r.ok?'连接正常':'测试失败：'+(k.error||r.msg||'不可用'),r.ok?'success':'error');
+  }catch(e){
+    if(box)box.innerHTML='<div class="mt-3 pt-2 border-t border-gray-100 dark:border-gray-900"><p class="text-xs text-red-500">'+esc(e.message)+'</p></div>';
+    toast(e.message,'error');
+  }
+  if(btn){btn.disabled=false;btn.textContent='测试';}
+}
+
+
+// ============================================================
+// 搜索日志
+// ============================================================
+let _logPage=1;let _logsData=[];let _logFound='';let _logCache='';let _logErrorType='';
+const ERROR_TYPE_LABELS={timeout:'超时',network:'网络错误',read:'响应读取失败',http_auth:'鉴权失败(401/403)',http_rate:'限流(429)',http_bad_request:'参数错误(400)',http_server:'上游故障(5xx)',http_other:'HTTP错误',bad_json:'响应非JSON',empty_content:'AI返回空内容',refusal:'AI拒答/空答案',no_channel:'无可用模型',no_key:'缺少API Key',budget:'调度超预算',bad_input:'请求格式错误'};
+function errorTypeBadge(t){if(!t)return '';const labels=ERROR_TYPE_LABELS;return '<span class="badge badge-err">'+esc(labels[t]||t)+'</span>';}
+async function renderLogs(){
+  const d=await API.get('/api/admin/logs?page='+_logPage+'&size=20'+(_logFound?'&found='+_logFound:'')+(_logCache?'&from_cache='+_logCache:'')+(_logErrorType?'&error_type='+_logErrorType:''));
+  const logs=d.data||[];_logsData=logs;
+  const totalPages=Math.max(1,Math.ceil((d.total||0)/20));
+  const rows=logs.map(l=>'<tr class="border-b border-gray-100 dark:border-gray-900 last:border-0 hover:bg-gray-50 dark:hover:bg-neutral-900/50"><td class="px-4 py-2.5 max-w-xs"><p class="truncate '+(l.found?'text-gray-700 dark:text-gray-300':'text-gray-400')+'">'+esc(l.question)+'</p>'+(l.error?'<p class="text-xs text-red-400 mt-0.5 truncate" title="'+esc(l.error)+'">'+esc(l.error)+'</p>':'')+'<p class="text-xs text-gray-400 xl:hidden mt-0.5">'+fmtTime(l.created_at)+'</p></td><td class="px-3 py-2.5 hidden sm:table-cell text-gray-500 dark:text-gray-400 text-xs">'+(l.from_cache?'缓存命中':'AI 生成')+'</td><td class="px-3 py-2.5 hidden md:table-cell text-gray-400 text-xs">'+(l.ai_channel?esc(l.ai_channel)+' / '+esc(l.ai_model||''):'-')+'</td><td class="px-3 py-2.5 hidden lg:table-cell text-gray-400 text-xs">'+((l.duration_ms||0)>=1000?((l.duration_ms||0)/1000).toFixed(1)+'s':(l.duration_ms||0)+'ms')+'</td><td class="px-3 py-2.5 hidden lg:table-cell text-gray-400 text-xs tnum">'+(l.total_tokens!=null?fmtTokens(l.total_tokens):'—')+'</td><td class="px-3 py-2.5"><div class="flex items-center gap-1 flex-wrap"><span class="badge '+(l.found?'badge-ok':'badge-err')+'">'+(l.found?'已找到':'未找到')+'</span>'+(l.error_type?'<span class="badge badge-err" title="'+esc(l.error_type)+'">'+esc(ERROR_TYPE_LABELS[l.error_type]||l.error_type)+'</span>':'')+(l.http_status?'<span class="badge badge-muted">HTTP '+l.http_status+'</span>':'')+'</div></td><td class="px-3 py-2.5 hidden xl:table-cell text-gray-400 text-xs">'+fmtTime(l.created_at)+'</td><td class="px-4 py-2.5 text-right"><button onclick="showLogDetail(\''+l.id+'\')" class="text-xs text-gray-500 hover:text-gray-900 dark:hover:text-gray-100">详情</button></td></tr>').join('');
+  const etOptions=Object.entries(ERROR_TYPE_LABELS).map(([k,v])=>'<option value="'+k+'"'+(_logErrorType===k?' selected':'')+'>'+v+'</option>').join('');
+  return '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4"><div class="flex items-center gap-2 flex-wrap"><select id="log-found" onchange="_logFound=this.value;_logPage=1;navigate()" class="px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm"><option value=""'+(_logFound===''?' selected':'')+'>全部状态</option><option value="1"'+(_logFound==='1'?' selected':'')+'>已找到</option><option value="0"'+(_logFound==='0'?' selected':'')+'>未找到</option></select><select id="log-cache" onchange="_logCache=this.value;_logPage=1;navigate()" class="px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm"><option value=""'+(_logCache===''?' selected':'')+'>全部来源</option><option value="1"'+(_logCache==='1'?' selected':'')+'>缓存命中</option><option value="0"'+(_logCache==='0'?' selected':'')+'>AI 生成</option></select><select id="log-etype" onchange="_logErrorType=this.value;_logPage=1;navigate()" class="px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm"><option value="">全部错误类型</option>'+etOptions+'</select></div><button onclick="clearLogs()" class="px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900 text-red-500 transition-colors">清空日志</button></div><div class="border border-gray-200 dark:border-gray-800 rounded-lg overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-neutral-900"><th class="text-left font-medium px-4 py-2.5 text-gray-500">题目</th><th class="text-left font-medium px-3 py-2.5 text-gray-500 hidden sm:table-cell">来源</th><th class="text-left font-medium px-3 py-2.5 text-gray-500 hidden md:table-cell">模型</th><th class="text-left font-medium px-3 py-2.5 text-gray-500 hidden lg:table-cell">耗时</th><th class="text-left font-medium px-3 py-2.5 text-gray-500 hidden lg:table-cell">Tokens</th><th class="text-left font-medium px-3 py-2.5 text-gray-500">状态</th><th class="text-left font-medium px-3 py-2.5 text-gray-500 hidden xl:table-cell">时间</th><th class="text-right font-medium px-4 py-2.5 text-gray-500">操作</th></tr></thead><tbody>'+rows+'</tbody></table></div></div><div class="flex items-center justify-between mt-4 text-sm"><span class="text-gray-400">共 '+(d.total||0)+' 条</span><div class="flex items-center gap-1"><button onclick="_logPage='+Math.max(1,_logPage-1)+';navigate()" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs '+(_logPage<=1?'text-gray-400 cursor-not-allowed':'hover:bg-gray-50 dark:hover:bg-gray-900')+'">上一页</button><span class="px-3 py-1 text-gray-600 dark:text-gray-400">'+_logPage+' / '+totalPages+'</span><button onclick="_logPage='+(_logPage>=totalPages?totalPages:_logPage+1)+';navigate()" class="px-2.5 py-1 border border-gray-300 dark:border-gray-700 rounded text-xs '+(_logPage>=totalPages?'text-gray-400 cursor-not-allowed':'hover:bg-gray-50 dark:hover:bg-gray-900')+'">下一页</button></div></div>';
+}
+async function clearLogs(){if(!confirm('确认清空所有日志？'))return;try{await API.del('/api/admin/logs');toast('日志已清空','info');navigate();}catch(e){toast(e.message,'error');}}
+// 信封解析：返回 {meta, bodyText} 或 null（旧格式/无内容）
+function parseEnvelope(s){if(!s)return null;try{const o=JSON.parse(s);if(o&&o.v===1&&(o.body!==undefined))return {meta:o,bodyText:String(o.body)};}catch{}return null;}
+// 尝试美化 JSON；失败返回原文（加截断标记识别）
+function prettyOrRaw(s){if(!s)return {html:'<p class="text-xs text-gray-400">无</p>',raw:''};try{return {html:'<pre class="raw font-mono text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-neutral-900 p-3 rounded overflow-x-auto whitespace-pre-wrap break-all text-xs">'+esc(JSON.stringify(JSON.parse(s),null,2))+'</pre>',raw:s};}catch{return {html:'<pre class="raw font-mono text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-neutral-900 p-3 rounded overflow-x-auto whitespace-pre-wrap break-all text-xs">'+esc(s)+'</pre>',raw:s};}}
+// 渲染信封区块（元数据徽章 + body 可切换美化/原始）
+function envelopeBlock(title,raw){
+  if(!raw)return '<div><span class="text-xs text-gray-400 block mb-1">'+title+'</span><p class="text-xs text-gray-400">无</p></div>';
+  const env=parseEnvelope(raw);
+  if(!env){const p=prettyOrRaw(raw);return '<div><span class="text-xs text-gray-400 block mb-1">'+title+'（旧格式）</span>'+p.html+'</div>';}
+  const m=env.meta;
+  const badges=[
+    m.url?'<span class="badge badge-muted font-mono">'+esc(m.url)+'</span>':'',
+    m.channel?'<span class="badge badge-muted">'+esc(m.channel)+(m.model?' / '+esc(m.model):'')+'</span>':'',
+    m.key?'<span class="badge badge-muted font-mono">'+esc(m.key)+'</span>':'',
+    m.http_status!=null?'<span class="badge badge-muted">HTTP '+m.http_status+'</span>':'',
+    m.error_type?'<span class="badge badge-err">'+esc(ERROR_TYPE_LABELS[m.error_type]||m.error_type)+'</span>':'',
+    m.truncated?'<span class="badge badge-warn" title="内容超长被截断，非原始全文">⚠ 已截断</span>':''
+  ].filter(Boolean).join(' ');
+  const p=prettyOrRaw(env.bodyText);
+  const key='env-'+Math.random().toString(36).slice(2,8);
+  return '<div><div class="flex items-center justify-between gap-2 mb-1"><span class="text-xs text-gray-400">'+title+'</span><button onclick="toggleRaw(\''+key+'\',this)" class="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 underline">原始文本</button></div><div class="flex items-center gap-1 flex-wrap mb-1.5">'+badges+'</div><div id="'+key+'-pretty">'+p.html+'</div><div id="'+key+'-raw" class="hidden"><pre class="raw font-mono text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-neutral-900 p-3 rounded overflow-x-auto whitespace-pre-wrap break-all text-xs">'+esc(env.bodyText)+'</pre></div></div>';
+}
+function toggleRaw(key,btn){const p=document.getElementById(key+'-pretty'),r=document.getElementById(key+'-raw');if(!p||!r)return;const showRaw=!r.classList.contains('hidden');p.classList.toggle('hidden',showRaw);r.classList.toggle('hidden',!showRaw);btn.textContent=showRaw?'原始文本':'美化 JSON';}
+// 尝试链时间线
+function attemptsBlock(attemptsRaw){
+  let attempts=null;
+  if(attemptsRaw){try{attempts=JSON.parse(attemptsRaw);}catch{}}
+  if(!Array.isArray(attempts)||attempts.length===0)return '';
+  const rows=attempts.map(a=>'<div class="flex items-center gap-2 text-xs py-1.5 min-w-0"><span class="text-gray-400 tnum shrink-0 w-5 text-right">'+(a.seq||'·')+'</span><span class="badge '+(a.ok?'badge-ok':'badge-err')+' shrink-0">'+(a.ok?'成功':'失败')+'</span><span class="text-gray-600 dark:text-gray-300 truncate shrink-0 max-w-[40%]" title="'+esc(a.channel||'')+'">'+esc(a.channel||'')+'</span><code class="font-mono text-gray-400 truncate shrink-0">'+esc(a.key||'')+'</code>'+(a.http_status?'<span class="badge badge-muted shrink-0">HTTP '+a.http_status+'</span>':'')+(a.error_type&&!a.ok?'<span class="badge badge-err shrink-0" title="'+esc(a.error_type)+'">'+esc(ERROR_TYPE_LABELS[a.error_type]||a.error_type)+'</span>':'')+'<span class="text-gray-400 tnum shrink-0 ml-auto">'+(a.latency_ms!=null?fmtMs(a.latency_ms):'')+'</span></div>'+(a.error&&!a.ok?'<div class="pl-7 pr-2 pb-1.5 -mt-1"><p class="text-xs text-red-400 dark:text-red-500 break-all" title="'+esc(a.error)+'">'+esc(a.error.length>200?a.error.slice(0,200)+'…':a.error)+'</p></div>':'')).join('');
+  return '<div class="border border-gray-200 dark:border-gray-800 rounded-lg p-3"><div class="text-xs text-gray-400 mb-1.5">调度尝试链（'+attempts.length+' 次）</div><div class="divide-y divide-gray-100 dark:divide-gray-900">'+rows+'</div></div>';
+}
+async function showLogDetail(id){
+  showModal('日志详情','<div class="text-center py-8 text-sm text-gray-400">加载中...</div>');
+  let l={};
+  try{const r=await API.get('/api/admin/logs/'+id);l=r.data||{};}catch(e){toast(e.message,'error');closeModal();return;}
+  const metaBadges='<div class="flex items-center gap-2 flex-wrap"><span class="badge '+(l.found?'badge-ok':'badge-err')+'">'+(l.found?'已找到':'未找到')+'</span><span class="badge badge-muted">'+(l.from_cache?'缓存命中':'AI 生成')+'</span>'+(l.ai_channel?'<span class="badge badge-muted">'+esc(l.ai_channel)+(l.ai_model?' / '+esc(l.ai_model):'')+'</span>':'')+(l.http_status?'<span class="badge badge-muted">HTTP '+l.http_status+'</span>':'')+(l.error_type?errorTypeBadge(l.error_type):'')+'</div>';
+  const stats='<div class="grid grid-cols-2 gap-3 text-sm"><div><span class="text-gray-400 text-xs">耗时</span><p class="text-gray-700 dark:text-gray-300">'+fmtMs(l.duration_ms||0)+'</p></div><div><span class="text-gray-400 text-xs">Tokens</span><p class="text-gray-700 dark:text-gray-300 tnum">'+(l.total_tokens!=null?('输入 '+fmtTokens(l.prompt_tokens)+' · 输出 '+fmtTokens(l.completion_tokens)+' · 合计 '+fmtTokens(l.total_tokens)):'—')+'</p></div></div>';
+  const body='<div class="space-y-4">'+metaBadges+stats
+    +'<div><span class="text-xs text-gray-400">题目</span><p class="text-sm text-gray-700 dark:text-gray-300 mt-1">'+esc(l.question)+'</p></div>'
+    +(l.answer?'<div><span class="text-xs text-gray-400">答案</span><p class="text-sm font-mono text-gray-700 dark:text-gray-300 mt-1">'+esc(l.answer)+'</p></div>':'')
+    +(l.error?'<div><span class="text-xs text-gray-400">错误</span><p class="text-sm text-red-500 mt-1 break-all">'+esc(l.error)+'</p></div>':'')
+    +attemptsBlock(l.attempts)
+    +envelopeBlock('AI 请求',l.ai_request)
+    +envelopeBlock('AI 响应',l.ai_response)
+    +'<div class="flex justify-end pt-3 border-t border-gray-100 dark:border-gray-900"><button onclick="correctAnswerFromLog(\''+esc(l.question_hash||'')+'\')" class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium hover:bg-gray-700 dark:hover:bg-gray-300 transition-colors">纠正缓存答案</button></div></div>';
+  showModal('日志详情',body);
+}
+
+async function correctAnswerFromLog(hash){
+  if(!hash){toast('日志缺少题目哈希（旧数据）','error');return;}
+  try{
+    const r=await API.get('/api/admin/questions/by-hash/'+encodeURIComponent(hash));
+    const q=r.question;
+    if(!q){toast('该题未缓存（AI 未成功生成过答案）','info');return;}
+    showModal('纠正缓存答案','<div class="space-y-4"><div><span class="text-xs text-gray-400">题目</span><p class="text-sm text-gray-700 dark:text-gray-300 mt-1">'+esc(q.question)+'</p></div><div><label class="block text-sm font-medium mb-1.5">正确答案</label><input type="text" id="fix-answer" value="'+esc(q.answer)+'" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-900 dark:focus:border-gray-100 transition-colors" placeholder="多选用 # 分隔"></div><div><label class="block text-sm font-medium mb-1.5">题型</label><select id="fix-type" class="w-full px-3 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg text-sm"><option value=""'+(q.type?'':' selected')+'>不修改</option><option value="single"'+(q.type==='single'?' selected':'')+'>单选题</option><option value="multiple"'+(q.type==='multiple'?' selected':'')+'>多选题</option><option value="judgement"'+(q.type==='judgement'?' selected':'')+'>判断题</option><option value="completion"'+(q.type==='completion'?' selected':'')+'>填空题</option></select></div><div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 border border-gray-300 dark:border-gray-700 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-900">取消</button><button onclick="saveCorrectedAnswer(\''+q.id+'\')" class="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm font-medium">保存</button></div></div>');
+  }catch(e){toast(e.message,'error');}
+}
+async function saveCorrectedAnswer(id){const answer=document.getElementById('fix-answer').value.trim();if(!answer){toast('答案不能为空','error');return;}try{await API.put('/api/admin/questions/'+id,{answer,type:document.getElementById('fix-type').value||undefined});toast('答案已纠正','success');closeModal();}catch(e){toast(e.message,'error');}}
+
+// ============================================================
+// 系统设置
+// ============================================================
+const TZ_PRESETS=[[480,'UTC+8 北京时间（默认）'],[540,'UTC+9 东京 / 首尔'],[420,'UTC+7 曼谷 / 河内'],[330,'UTC+5:30 印度'],[240,'UTC+4 迪拜'],[60,'UTC+1 中欧（冬令时）'],[0,'UTC+0 格林威治'],[-300,'UTC-5 美东（冬令时）'],[-480,'UTC-8 美西（冬令时）'],[600,'UTC+10 悉尼（冬令时）']];
+function tzOptionsHTML(cur){const c=parseInt(cur,10)||480;let html=TZ_PRESETS.map(p=>'<option value="'+p[0]+'"'+(p[0]===c?' selected':'')+'>'+p[1]+'</option>').join('');if(!TZ_PRESETS.some(p=>p[0]===c))html+='<option value="'+c+'" selected>'+tzLabelJs(c)+'</option>';return html;}
+// 设置页表单控件（标签在上、控件在下、灰色说明，参考 Buddy/shadcn）
+const S_INPUT='w-full h-[34px] px-3 bg-white dark:bg-neutral-950 border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:border-gray-400 dark:focus:border-gray-500 focus:ring-[3px] focus:ring-gray-200/80 dark:focus:ring-gray-800 transition-shadow';
+function sCard(title,body){return '<div class="bg-gray-50/70 dark:bg-neutral-900/60 border border-gray-200 dark:border-gray-800 rounded-xl p-5 shadow-sm"><h3 class="text-sm font-semibold tracking-tight mb-3.5">'+title+'</h3>'+body+'</div>';}
+function sRow(label,inner,hint){return '<div><label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">'+label+'</label>'+inner+(hint?'<p class="mt-1 text-[11px] leading-4 text-gray-400 dark:text-gray-500">'+hint+'</p>':'')+'</div>';}
+async function renderSettings(){
+  const d=await API.get('/api/admin/settings');
+  const s=d.settings||{};
+  const head='<div class="flex items-center justify-between flex-wrap gap-3 mb-5"><div><h3 class="text-xl font-semibold tracking-tight">系统设置</h3><p class="text-xs text-gray-400 dark:text-gray-500 mt-1">所有修改通过右上角的「保存设置」统一提交</p></div><button id="s-save-btn" onclick="saveAllSettings()" class="ml-auto h-7 px-3 inline-flex items-center gap-1.5 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-xs font-medium hover:opacity-80 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed">保存设置</button></div>';
+  const left='<div class="space-y-3">'
+    +sCard('基本','<div class="space-y-3.5">'
+      +sRow('站点名称','<input type="text" id="s-sitename" value="'+esc(s.site_name||'Tiku-cfw')+'" class="'+S_INPUT+'">','显示在侧边栏与浏览器标签页')
+      +sRow('统计时区','<select id="s-tz" class="'+S_INPUT+'">'+tzOptionsHTML(s.timezone_offset)+'</select>','「今日」与趋势图的日界划分，默认北京时间')
+      +sRow('CORS 允许域名','<input type="text" id="s-cors" value="'+esc(s.cors_origins||'*')+'" class="'+S_INPUT+'">','* 表示允许所有域名，多个域名用英文逗号分隔')
+      +sRow('搜题限流','<input type="number" id="s-ratelimit" value="'+esc(s.search_rate_limit||'120')+'" min="0" class="'+S_INPUT+'">','每分钟每密钥最大搜题次数，0 表示不限流（默认 120）')
+    +'</div>')
+    +sCard('管理员密码','<p class="text-xs text-gray-400 dark:text-gray-500 leading-5">管理密码由 Worker 环境变量 <code class="font-mono text-[11px] bg-gray-100 dark:bg-neutral-800 px-1 py-0.5 rounded">ADMIN_PASSWORD</code> 设定，如需修改请更新 wrangler.toml 或执行 <code class="font-mono text-[11px] bg-gray-100 dark:bg-neutral-800 px-1 py-0.5 rounded">wrangler secret put ADMIN_PASSWORD</code> 后重新部署。</p>')
+  +'</div>';
+  const right='<div class="space-y-3">'
+    +sCard('AI 答题','<div class="space-y-3.5">'
+      +'<div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-3.5">'
+        +sRow('AI 请求超时','<input type="number" id="s-timeout" value="'+esc(s.ai_timeout||'30')+'" min="5" class="'+S_INPUT+'">','单位：秒，纯文本题用')
+        +sRow('带图题超时','<input type="number" id="s-vtimeout" value="'+esc(s.vision_timeout||'60')+'" min="5" class="'+S_INPUT+'">','图题含图片推理更慢，默认 60 秒；纯文本题用上方超时')
+        +sRow('熔断阈值（连续失败次数）','<input type="number" id="s-failthreshold" value="'+esc(s.key_fail_threshold||'3')+'" min="1" class="'+S_INPUT+'">','模型连续失败多少次后进入熔断冷却')
+      +sRow('熔断冷却时长（分钟）','<input type="number" id="s-cooldown" value="'+esc(s.channel_cooldown_minutes!=null?s.channel_cooldown_minutes:'10')+'" min="0" class="'+S_INPUT+'">','冷却结束后自动恢复调度；0 表示不冷却（仅计数）')
+      +'</div>'
+      +sRow('纯文本题绕过视觉模型','<label class="flex items-center gap-2 h-[34px]"><input type="checkbox" class="switch" id="s-textexclude"'+(s.text_exclude_vision==='1'?' checked':'')+'><span class="text-sm">开启后纯文本题仅调度纯文本模型</span></label>','带图题始终仅调度支持视觉的模型；默认关闭（全量模型参与纯文本题）')
+      +sRow('系统提示词','<textarea id="s-prompt" rows="6" placeholder="留空使用默认提示词" class="w-full px-3 py-2 bg-white dark:bg-neutral-950 border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-400 dark:focus:border-gray-500 focus:ring-[3px] focus:ring-gray-200/80 dark:focus:ring-gray-800 transition-shadow">'+esc(s.system_prompt||'')+'</textarea>','自定义 AI 答题的系统提示词')
+      +sRow('图片 URL 匹配模式','<textarea id="s-imgpat" rows="2" placeholder="[&quot;/ananas/&quot;]" class="w-full px-3 py-2 bg-white dark:bg-neutral-950 border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:border-gray-400 dark:focus:border-gray-500 focus:ring-[3px] focus:ring-gray-200/80 dark:focus:ring-gray-800 transition-shadow">'+esc(s.image_url_patterns||'["/ananas/"]')+'</textarea>','JSON 正则数组：题目内嵌 URL 命中即视为图题走视觉模型（图片后缀自动识别）；覆盖无后缀图床，默认超星 /ananas/')
+    +'</div>')
+    +sCard('日志','<div class="space-y-3.5">'
+      +sRow('日志保留天数','<input type="number" id="s-logdays" value="'+esc(s.log_retention_days||'30')+'" min="0" class="'+S_INPUT+'">','0 表示永久保留，过期日志每日定时清理')
+    +'</div>')
+  +'</div>';
+  return head+'<div class="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">'+left+right+'</div>';
+}
+async function saveAllSettings(){
+  const btn=document.getElementById('s-save-btn');if(!btn)return;
+  const orig=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spin"></span>保存中…';
+  const g=id=>document.getElementById(id).value;
+  const payload={site_name:g('s-sitename').trim(),timezone_offset:g('s-tz'),cors_origins:g('s-cors').trim(),search_rate_limit:g('s-ratelimit'),ai_timeout:g('s-timeout'),vision_timeout:g('s-vtimeout'),key_fail_threshold:g('s-failthreshold'),channel_cooldown_minutes:g('s-cooldown'),log_retention_days:g('s-logdays'),system_prompt:g('s-prompt'),image_url_patterns:g('s-imgpat'),text_exclude_vision:document.getElementById('s-textexclude').checked?'1':'0'};
+  try{await API.put('/api/admin/settings',payload);applyTzOffset(payload.timezone_offset);applySiteName(payload.site_name);toast('设置已保存','success');}
+  catch(e){toast(e.message,'error');}
+  finally{btn.disabled=false;btn.innerHTML=orig;}
+}
+
+// ============================================================
+// 工具函数
+// ============================================================
+function esc(s){return(s||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function fmtTime(s){if(!s)return'';try{const iso=s.includes('T')?s:s.replace(' ','T')+'Z';const d=new Date(iso);const now=new Date();const diff=(now-d)/1000;if(diff<60)return Math.floor(diff)+' 秒前';if(diff<3600)return Math.floor(diff/60)+' 分钟前';if(diff<86400)return Math.floor(diff/3600)+' 小时前';if(diff<86400*7)return Math.floor(diff/86400)+' 天前';const loc=new Date(d.getTime()+_tzMin*60000);return loc.toISOString().slice(0,16).replace('T',' ');}catch{return s;}}
+function fmtTokens(n){if(n==null)return '—';if(n>=1e6)return (n/1e6).toFixed(1)+'M';if(n>=1e3)return (n/1e3).toFixed(1)+'k';return String(n);}
+function fmtMs(ms){ms=ms||0;return ms>=1000?(ms/1000).toFixed(1)+'s':ms+'ms';}
+
+// ============================================================
+// 启动
+// ============================================================
+// 已登录时从服务端同步最新站点名称与统计时区
+if(isLoggedIn()){API.get('/api/admin/settings').then(d=>{applySiteName((d.settings||{}).site_name);applyTzOffset((d.settings||{}).timezone_offset);}).catch(()=>{});}
+navigate();
+</script>
+</body>
+</html>

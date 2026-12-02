@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Tiku-cfw",
+    "homepage": "https://YOUR-WORKER.workers.dev",
+    "url": "https://YOUR-WORKER.workers.dev/api/search",
+    "method": "post",
+    "contentType": "json",
+    "type": "fetch",
+    "headers": {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer tk_你的题库APIKey"
+    },
+    "data": {
+      "title": "${title}",
+      "type": "${type}",
+      "options": "${options}",
+      "images": {
+        "handler": "return (env) => env.images"
+      },
+      "suggestion_title": {
+        "handler": "return (env) => env.suggestion_title"
+      },
+      "suggestion_options": {
+        "handler": "return (env) => env.suggestion_options"
+      }
+    },
+    "handler": "return (res)=> res.code === 1 ? [res.question, res.answer] : undefined"
+  }
+]
