@@ -56,11 +56,23 @@ describe('searchHandler：OCS 5.x 探测路径不被 405 拦截', () => {
     }
   });
 
-  it('POST 仍走鉴权（无 Bearer → 401，证明未被探测分支吞掉）', async () => {
+  it('POST 仍走鉴权（无 Bearer → code -1，证明未被探测分支吞掉）', async () => {
     const res = await searchHandler(
       new Request('https://t.example.com/api/search', { method: 'POST', body: '{"title":"1+1"}' }),
       env
     );
-    expect(res.status).toBe(401);
+    // OCS 兼容：鉴权失败也用 HTTP 200 + code -1，否则 OCS 只显示「请求失败」
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { code: number; msg: string };
+    expect(body.code).toBe(-1);
+    expect(body.msg).toContain('API Key');
+  });
+
+  it('所有响应都带 Access-Control-Allow-Origin（网课页面跨域 fetch 必需）', async () => {
+    for (const method of ['HEAD', 'GET', 'OPTIONS']) {
+      const res = await searchHandler(new Request('https://t.example.com/api/search', { method }), env);
+      if (method === 'OPTIONS') continue; // 预检由顶层 applyCors 注入，这里不重复
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    }
   });
 });

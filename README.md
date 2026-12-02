@@ -216,18 +216,34 @@ npm run typecheck           # 类型检查
 
 ### 3. OCS 对接
 
-将复制的 JSON 粘贴到 OCS 脚本的题库配置中即可。OCS 会自动调用你的 Worker 搜题。
+在管理面板「题库密钥」页点「复制 OCS 配置」，把 JSON **整体**粘到 OCS 的题库配置里（`AnswererWrapper[]` 数组）。
+现成范例见 [ocs-config.example.json](ocs-config.example.json)。按
+[OCS 官方 AnswererWrapper 规范](https://docs.ocsjs.com/docs/other/api#AnswererWrapper)，本服务做了这些适配：
 
-生成的配置声明了 OCS 5.x 的**图片题优化**参数（`images` / `suggestion_title` / `suggestion_options`，
-用 `{ handler }` 取值以保住 base64 数组形态），因此：
+| OCS 规范要求 | 本服务实现 |
+|---|---|
+| 探活：对 `url` 发 `HEAD`（405/501 才回退 `GET`），需 2xx–3xx | 非 POST 一律 200，`HEAD` 返回空体 |
+| `handler` 返回 `[题目, 答案]` | `res.code === 1 ? [res.question, res.answer] : [res.msg, undefined]` |
+| 搜不到时要能提示用户 | 失败时把原因放进 `msg`（如「未找到题目：网页 AI 桥不在线…」），handler 转成提示 |
+| 多选题答案用特殊符号分隔，**不能返回数组** | 统一返回 `A#C` 这种字符串（判断题 `正确`/`错误`） |
+| `data` 里的 `${title}/${type}/${options}` 占位符 | 全支持；`${type}` 兼容 `single/multiple/judgement/completion` 与中文题型、`unknown` |
+| 4.7.21+ 的 `data` 自定义字段解析（`{ handler }`） | 用于图片题优化：`images`/`suggestion_title`/`suggestion_options` 三个字段 |
+| 图片题优化：`data` 必须显式引用 images 类字段 | 已声明，脚本不再弹「暂不支持图片、公式」警告 |
+| 跨域：`type: "fetch"` 受 CORS 约束 | `/api/search` 对任意 Origin 回 `Access-Control-Allow-Origin`（鉴权靠 Bearer Key，CORS 不是安全边界） |
 
-- 题库卡片能正常探测连通性（OCS 5.1.0+ 会对 `/api/search` 发 `HEAD`/`GET` 探活，本接口对非
-  POST 请求返回 200 而非 405）
-- 图题会由脚本直接上传 base64 图片（不再依赖图床防盗链），服务端把 `[图片N]` 占位符原位
-  替换成图片交给视觉模型
-- 老版本 OCS（无 `env.images`）下 `handler` 返回 `undefined`，字段自动从请求体消失，配置照常可用
+#### 接入排错
 
-> 若使用自建/其它题库，也需在 `data` 里引用这些字段才会被 OCS 判定为“支持图片题优化”，
+| 现象 | 原因 / 处理 |
+|---|---|
+| 题库卡片红字「连接失败（状态码）」 | 域名写错或被墙；`curl -I https://你的域名/api/search` 应是 200 |
+| 能连通但一直「未找到题目」 | 现在 `msg` 会带原因：`网页 AI 桥不在线` → 去 `/webai` 把桥开起来；`没有可用的文本模型` → 面板里配模型或把 `webai_mode` 设为 `only` |
+| 面板提示「当前题库配置暂不支持图片、公式等题目处理」 | 配置是从别处抄的，缺少 `images` 等字段；用本服务生成的配置 |
+| 老版本 OCS（< 4.7.21）图片题报错 | 已修复：服务端对非数组的 `images`、非字符串的 `suggestion_*` 一律忽略，退化为纯文本题 |
+| 请求全部 4xx | 已修复：`/api/search` 现在**永远 200**，用 `code` 表达结果（`1` 成功 / `0` 未找到 / `-1` 出错），错误原因在 `msg` |
+| 题目里出现 `${options}` 之类字样 | 已修复：未被替换的占位符一律按「未提供」处理，不会拿脏文本搜题/写缓存 |
+| 浏览器控制台 CORS 报错 | 已修复：搜题接口强制放开 CORS（若你自定义过 `cors_origins` 也只是收紧了管理接口，不影响搜题） |
+
+> 若使用自建/其它题库，也需在 `data` 里引用图片字段才会被 OCS 判定为「支持图片题优化」，
 > 否则脚本会提示「当前题库配置暂不支持图片、公式等题目处理」。
 
 ---
@@ -280,9 +296,23 @@ Content-Type: application/json
 ```
 
 - `images` 中的 `data:image/*;base64,...` 直接交给视觉模型（不抓取）；单张 ≤ 8 MiB、总量 ≤ 24 MiB、≤ 10 张
+- `images` 不是数组、`options` 不是字符串/数组、`suggestion_*` 不是字符串时**忽略该字段**（不报错），
+  以兼容不支持 `{ handler }` 字段解析的老版本 OCS
+- 未替换的 `${title}` / `${type}` / `${options}` / `${images}` 占位符按「未提供」处理
 - `suggestion_title` / `suggestion_options` 中的 `[图片N]` 会按 N（从 1 起）内联 `images[N-1]` 到原文位置
 - 缓存键包含 base64 图片的内容哈希：同题同图命中缓存，换了图不会串答案
 - 非 POST 请求（`HEAD`/`GET`/`PUT`…）返回 200 探测响应，供 OCS 5.x 状态探测使用
+
+**响应（HTTP 恒为 200，结果看 `code`）**
+
+| code | 含义 | 说明 |
+|------|------|------|
+| `1` | 成功 | `{code:1, question, answer, msg:"成功"}`；多选答案形如 `A#C`，判断题 `正确`/`错误` |
+| `0` | 未找到 | `{code:0, msg:"未找到题目：<原因>", error:"<原因>"}`，原因会显示在 OCS 面板上 |
+| `-1` | 出错 | 密钥无效/过期、限流、请求体非法等，`msg` 为可读原因 |
+
+> 为什么不用 4xx：OCS 拿不到状态码文案，只会显示「请求失败」；改由 `code`+`msg` 表达后，
+> 密钥错、限流、题目为空都能在面板里看到具体原因。
 
 ### 网页 AI 桥接口（免 Key 通道）
 

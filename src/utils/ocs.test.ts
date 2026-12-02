@@ -30,11 +30,13 @@ describe('buildOCSConfig', () => {
     expect(arr[0].data.options).toBe('${options}');
   });
 
-  it('handler 按 code===1 返回 [question, answer]', () => {
+  it('handler 按 code===1 返回 [question, answer]，失败时返回 [提示, undefined]', () => {
     const arr = JSON.parse(config);
     const handler = eval(`(${arr[0].handler.replace(/^return /, '')})`);
     expect(handler({ code: 1, question: '题目', answer: 'A' })).toEqual(['题目', 'A']);
-    expect(handler({ code: 0 })).toBeUndefined();
+    // 官方文档推荐的「失败也要提示用户」形态（OCS 会把 msg 显示在面板上）
+    expect(handler({ code: 0, msg: '未找到题目：桥不在线' })).toEqual(['未找到题目：桥不在线', undefined]);
+    expect(handler({ code: 0 })).toEqual(['未找到题目', undefined]);
   });
 });
 

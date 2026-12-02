@@ -29,13 +29,17 @@ describe('parseSearchInput', () => {
   });
 
   it('type 非字符串被拒绝；options 数组按行拼接（兼容 OCS 官方 handler 示例）', () => {
-    expect(parseSearchInput({ title: 't', type: 1 }).ok).toBe(false);
+    const badType = parseSearchInput({ title: 't', type: 1 });
+    expect(badType.ok).toBe(true);
+    if (badType.ok) expect(badType.input.type).toBeUndefined();
 
     const r = parseSearchInput({ title: 't', options: ['A. 甲', 'B. 乙', '', null] });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.input.options).toBe('A. 甲\nB. 乙');
 
-    expect(parseSearchInput({ title: 't', options: [1] }).ok).toBe(false);
+    const badOpts = parseSearchInput({ title: 't', options: [1] });
+    expect(badOpts.ok).toBe(true); // 非字符串项跳过，不再整单 400
+    if (badOpts.ok) expect(badOpts.input.options).toBeUndefined();
   });
 
   it('type=unknown（OCS 5.x 缺省值）折叠为 undefined；中文/别名题型归一化', () => {
@@ -85,13 +89,15 @@ describe('parseSearchInput', () => {
       expect(empty.input.suggestionOptions).toBeUndefined();
     }
 
-    expect(parseSearchInput({ title: 't', suggestion_title: 1 }).ok).toBe(false);
+    const badSuggestion = parseSearchInput({ title: 't', suggestion_title: 1 });
+    expect(badSuggestion.ok).toBe(true); // 老版本 OCS 不支持 data 内 handler，宽容忽略
+    if (badSuggestion.ok) expect(badSuggestion.input.suggestionTitle).toBeUndefined();
   });
 
   it('images 非数组（含字符串）被拒绝，不再按字符迭代', () => {
-    expect(parseSearchInput({ title: 't', images: 'https://x/y.png' }).ok).toBe(false);
-    expect(parseSearchInput({ title: 't', images: [1] }).ok).toBe(false);
-    expect(parseSearchInput({ title: 't', images: {} }).ok).toBe(false);
+    expect(parseSearchInput({ title: 't', images: 'https://x/y.png' }).ok).toBe(true); // 非数组：忽略该字段
+    expect(parseSearchInput({ title: 't', images: [1] }).ok).toBe(true); // 数组里的非字符串项：跳过
+    expect(parseSearchInput({ title: 't', images: { handler: 'return (env) => env.images' } }).ok).toBe(true); // 老版本 OCS 的 { handler } 对象：忽略
   });
 
   it('images 过滤空串与 null，全部为空则视为无图', () => {
@@ -538,5 +544,67 @@ describe('performSearch（OCS v2 图片题优化）', () => {
     const call = vi.mocked(dispatchAI).mock.calls[0][0];
     expect(call.inlineImages).toEqual([IMG_A]);
     expect(call.images).toEqual(['https://x.com/a.png']);
+  });
+});
+
+// ======================================================================
+// OCS 接入兼容性：未替换的 ${xxx} 占位符与老版本 OCS 的 { handler } 对象
+// （这两类是「OCS 题库配置填了却一直搜不到题」的最常见原因）
+// ======================================================================
+describe('parseSearchInput：OCS 占位符与老版本兼容', () => {
+  it('未替换的 ${options} / ${type} / ${images} 一律视为未提供', () => {
+    const r = parseSearchInput({ title: '题干', type: '${type}', options: '${options}', images: ['${images}'] });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.input.type).toBeUndefined();
+      expect(r.input.options).toBeUndefined();
+      expect(r.input.images).toBeUndefined();
+    }
+  });
+
+  it('suggestion_* 未替换占位符 → 未提供（不会写脏题目文本）', () => {
+    const r = parseSearchInput({
+      title: '题 [图片1]',
+      suggestion_title: '${suggestion_title}',
+      suggestion_options: '${suggestion_options}',
+      images: ['data:image/png;base64,AAA'],
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.input.suggestionTitle).toBeUndefined();
+      expect(r.input.suggestionOptions).toBeUndefined();
+      expect(r.input.images).toEqual(['data:image/png;base64,AAA']);
+    }
+  });
+
+  it('title 是未替换占位符 → 明确报「题目为空」而不是拿 ${title} 去搜题', () => {
+    const r = parseSearchInput({ title: '${title}' });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.msg).toContain('title');
+  });
+
+  it('OCS < 4.7.21：data 里的 { handler } 对象原样发来也不报错，退化为纯文本题', () => {
+    const r = parseSearchInput({
+      title: '老版本 OCS 的题目',
+      type: 'single',
+      options: 'A. 甲\nB. 乙',
+      images: { handler: 'return (env) => env.images' },
+      suggestion_title: { handler: 'return (env) => env.suggestion_title' },
+      suggestion_options: { handler: 'return (env) => env.suggestion_options' },
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.input.title).toBe('老版本 OCS 的题目');
+      expect(r.input.type).toBe('single');
+      expect(r.input.options).toBe('A. 甲\nB. 乙');
+      expect(r.input.images).toBeUndefined();
+      expect(r.input.suggestionTitle).toBeUndefined();
+    }
+  });
+
+  it('images 数组里混入占位符与 null 时只保留真图', () => {
+    const r = parseSearchInput({ title: 't', images: ['${images}', 'https://a.png', null, 'data:image/png;base64,BBB'] });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.input.images).toEqual(['https://a.png', 'data:image/png;base64,BBB']);
   });
 });

@@ -1,6 +1,6 @@
 [
   {
-    "name": "Tiku-cfw",
+    "name": "黯曦的题库站",
     "homepage": "https://YOUR-WORKER.workers.dev",
     "url": "https://YOUR-WORKER.workers.dev/api/search",
     "method": "post",
@@ -24,6 +24,6 @@
         "handler": "return (env) => env.suggestion_options"
       }
     },
-    "handler": "return (res)=> res.code === 1 ? [res.question, res.answer] : undefined"
+    "handler": "return (res)=> res.code === 1 ? [res.question, res.answer] : [res.msg || \"未找到题目\", undefined]"
   }
 ]

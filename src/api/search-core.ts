@@ -80,80 +80,105 @@ async function inlineImageIdentity(dataUrl: string): Promise<string> {
 }
 
 /**
+ * OCS 的 `${xxx}` 占位符在「脚本上下文里没有该变量」时会**原样发送**（docs/other/api#特殊占位符）：
+ * 例如题目没有选项时，`"options": "${options}"` 会以字面量 `"${options}"` 到达服务端。
+ * 把它当真实内容会用脏文本搜题、写脏缓存，所以统一折叠成「未提供」。
+ */
+const UNRESOLVED_PLACEHOLDER_RE = /^\$\{[a-zA-Z0-9_]+\}$/;
+
+/** 是否为未被 OCS 替换的占位符字面量（`${title}` / `${options}` / `${images}` …） */
+export function isUnresolvedPlaceholder(v: unknown): boolean {
+  return typeof v === 'string' && UNRESOLVED_PLACEHOLDER_RE.test(v.trim());
+}
+
+/**
  * 校验搜题请求体（类型 + 长度），兼容 OCS 客户端（老版 `title/type/options` 与 5.x 图片题
  * 优化 v2 的 `images/suggestion_title/suggestion_options`）与调试台。
- * images 过滤空项与 null，全部过滤后视为无图（走文本模型）。
+ *
+ * 宽容原则（OCS 接入的关键）：**字段类型不对就当作没传，不要 400**。
+ *   - OCS < 4.7.21 不支持 data 里的自定义字段解析（`{ handler }`），会把对象原样 JSON 化发送；
+ *   - 老版本没有 `env.images`，`${images}` 占位符会以字面量到达；
+ *   以前这里遇到非数组 `images` / 非字符串 `suggestion_*` 直接 400，导致这些版本**每次搜题都失败**。
+ * 现在一律静默降级（该次请求退化为纯文本题），保证任何 OCS 版本都能接入。
  */
 export function parseSearchInput(body: unknown): { ok: true; input: SearchInput } | { ok: false; msg: string } {
   if (typeof body !== 'object' || body === null) return { ok: false, msg: '请求体格式错误' };
   const b = body as Record<string, unknown>;
 
-  if (typeof b.title !== 'string' || !b.title.trim()) return { ok: false, msg: '题目(title)不能为空' };
+  if (typeof b.title !== 'string' || !b.title.trim() || isUnresolvedPlaceholder(b.title)) {
+    return { ok: false, msg: '题目(title)不能为空' };
+  }
   if (b.title.length > MAX_TITLE_LEN) return { ok: false, msg: `题目过长（≤${MAX_TITLE_LEN} 字符）` };
 
-  if (b.type !== undefined && b.type !== null && typeof b.type !== 'string') {
-    return { ok: false, msg: '题型(type)必须为字符串' };
-  }
-
   // options：OCS 官方文档的自定义字段解析器示例会返回数组（handler: env.options.split('\n')），
-  // 数组按行拼接而不是直接 400，否则照抄官方示例的配置全部搜题失败
+  // 数组按行拼接而不是直接 400，否则照抄官方示例的配置全部搜题失败；
+  // 未替换的占位符与非法类型一律视为「没有选项」。
   let optionsText: string | undefined;
-  if (b.options !== undefined && b.options !== null) {
-    if (typeof b.options === 'string') {
-      optionsText = b.options;
-    } else if (Array.isArray(b.options) && b.options.every((o) => o === null || o === undefined || typeof o === 'string')) {
-      optionsText = b.options.filter((o): o is string => typeof o === 'string' && o.trim() !== '').join('\n');
-    } else {
-      return { ok: false, msg: '选项(options)必须为字符串或字符串数组' };
-    }
-    if (optionsText.length > MAX_OPTIONS_LEN) return { ok: false, msg: `选项内容过长（≤${MAX_OPTIONS_LEN} 字符）` };
+  if (typeof b.options === 'string') {
+    if (b.options.trim() && !isUnresolvedPlaceholder(b.options)) optionsText = b.options;
+  } else if (Array.isArray(b.options)) {
+    optionsText = b.options
+      .filter((o): o is string => typeof o === 'string' && o.trim() !== '' && !isUnresolvedPlaceholder(o))
+      .join('\n');
   }
+  if (optionsText && optionsText.length > MAX_OPTIONS_LEN) {
+    return { ok: false, msg: `选项内容过长（≤${MAX_OPTIONS_LEN} 字符）` };
+  }
+  if (!optionsText) optionsText = undefined;
 
-  // 图片题优化 v2 的文本字段（可选，纯字符串）
-  for (const [key, label] of [['suggestion_title', '题干图片占位文本(suggestion_title)'], ['suggestion_options', '选项图片占位文本(suggestion_options)']] as const) {
-    const v = b[key];
-    if (v === undefined || v === null) continue;
-    if (typeof v !== 'string') return { ok: false, msg: `${label}必须为字符串` };
-    if (v.length > MAX_OPTIONS_LEN) return { ok: false, msg: `${label}过长` };
-  }
+  // 图片题优化 v2 的文本字段（可选，纯字符串；非字符串/占位符视为未提供）
+  const suggestionTitle =
+    typeof b.suggestion_title === 'string' && b.suggestion_title.trim() && !isUnresolvedPlaceholder(b.suggestion_title)
+      ? b.suggestion_title
+      : undefined;
+  const suggestionOptions =
+    typeof b.suggestion_options === 'string' && b.suggestion_options.trim() && !isUnresolvedPlaceholder(b.suggestion_options)
+      ? b.suggestion_options
+      : undefined;
+  if (suggestionTitle && suggestionTitle.length > MAX_OPTIONS_LEN) return { ok: false, msg: '题干图片占位文本过长' };
+  if (suggestionOptions && suggestionOptions.length > MAX_OPTIONS_LEN) return { ok: false, msg: '选项图片占位文本过长' };
 
   let images: string[] | undefined;
-  if (b.images !== undefined && b.images !== null) {
-    if (!Array.isArray(b.images)) return { ok: false, msg: '图片(images)必须是字符串数组' };
+  if (Array.isArray(b.images)) {
     const imgs: string[] = [];
     let totalLen = 0;
+    let tooLarge: string | null = null;
     for (const it of b.images) {
-      if (it === null || it === undefined) continue;
-      if (typeof it !== 'string') return { ok: false, msg: '图片列表包含非字符串项' };
+      if (typeof it !== 'string') continue; // 老版本 OCS 可能把 { handler } 之类塞进来：跳过
       const u = it.trim();
-      if (!u) continue;
+      if (!u || isUnresolvedPlaceholder(u)) continue;
       if (isDataUrlImage(u)) {
         if (u.length > MAX_IMAGE_DATA_URL_LEN) {
-          return { ok: false, msg: `单张图片过大（≤${Math.floor(MAX_IMAGE_DATA_URL_LEN / 1024 / 1024)} MiB base64）` };
+          tooLarge = `单张图片过大（≤${Math.floor(MAX_IMAGE_DATA_URL_LEN / 1024 / 1024)} MiB base64）`;
+          break;
         }
       } else if (u.length > MAX_IMAGE_URL_LEN) {
-        return { ok: false, msg: '图片 URL 过长' };
+        tooLarge = '图片 URL 过长';
+        break;
       }
       totalLen += u.length;
       if (totalLen > MAX_IMAGES_TOTAL_LEN) {
-        return { ok: false, msg: `图片总量过大（≤${Math.floor(MAX_IMAGES_TOTAL_LEN / 1024 / 1024)} MiB）` };
+        tooLarge = `图片总量过大（≤${Math.floor(MAX_IMAGES_TOTAL_LEN / 1024 / 1024)} MiB）`;
+        break;
       }
       imgs.push(u);
     }
+    if (tooLarge) return { ok: false, msg: tooLarge };
     if (imgs.length > MAX_IMAGES) return { ok: false, msg: `图片数量过多（≤${MAX_IMAGES} 张）` };
     images = imgs.length > 0 ? imgs : undefined;
   }
+  // images 不是数组（老版本 OCS 的 { handler } 对象等）：静默忽略，退化为纯文本题
 
   return {
     ok: true,
     input: {
       title: b.title,
       // OCS 5.x 未指定题型时传字面量 'unknown'：折叠成 undefined，避免污染提示词/答案解析/题库 type
-      type: normalizeQuestionType(typeof b.type === 'string' ? b.type : undefined),
-      options: optionsText && optionsText ? optionsText : undefined,
+      type: normalizeQuestionType(typeof b.type === 'string' && !isUnresolvedPlaceholder(b.type) ? b.type : undefined),
+      options: optionsText,
       images,
-      suggestionTitle: typeof b.suggestion_title === 'string' && b.suggestion_title.trim() ? b.suggestion_title : undefined,
-      suggestionOptions: typeof b.suggestion_options === 'string' && b.suggestion_options.trim() ? b.suggestion_options : undefined,
+      suggestionTitle,
+      suggestionOptions,
     },
   };
 }

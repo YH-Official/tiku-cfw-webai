@@ -27,6 +27,14 @@
  *   （不含 base64），服务端按占位符位置把 base64 图内联回原文位置。
  * - `images`：base64 data URL 数组，与 `[图片N]` 严格同序（N 从 1 起）。
  */
+/**
+ * handler：成功返回 `[题目, 答案]`；失败按官方文档推荐的第二形态
+ * `[提示文本, undefined]` 返回，OCS 会把提示显示在题目前面
+ * （例如「未找到题目：网页 AI 桥不在线…」），否则用户只看到「未找到」。
+ */
+export const OCS_HANDLER =
+  'return (res)=> res.code === 1 ? [res.question, res.answer] : [res.msg || "未找到题目", undefined]';
+
 export function buildOCSConfig(opts: { siteName: string; origin: string; apiKey: string }): string {
   return JSON.stringify([{
     name: opts.siteName,
@@ -34,6 +42,8 @@ export function buildOCSConfig(opts: { siteName: string; origin: string; apiKey:
     url: opts.origin + '/api/search',
     method: 'post',
     contentType: 'json',
+    // fetch 受 CORS 约束（本服务已对任意 Origin 放开）；若你的网络环境拦跨域，
+    // 可改成 "GM_xmlhttpRequest"，并把域名加进脚本 @connect。
     type: 'fetch',
     headers: {
       'Content-Type': 'application/json',
@@ -43,11 +53,13 @@ export function buildOCSConfig(opts: { siteName: string; origin: string; apiKey:
       'title': '${title}',
       'type': '${type}',
       'options': '${options}',
-      // ↓ 图片题优化：用 handler 取值，保住 base64 数组形态（占位符会被拼成字符串）
+      // ↓ 图片题优化：用 handler 取值，保住 base64 数组形态（占位符会被拼成字符串）。
+      //   OCS < 4.7.21 没有自定义字段解析，会把这些对象原样发过来 ——
+      //   服务端已做宽容处理（忽略该字段），只退化掉图片，不影响文字搜题。
       'images': { handler: 'return (env) => env.images' },
       'suggestion_title': { handler: 'return (env) => env.suggestion_title' },
       'suggestion_options': { handler: 'return (env) => env.suggestion_options' },
     },
-    handler: 'return (res)=> res.code === 1 ? [res.question, res.answer] : undefined',
+    handler: OCS_HANDLER,
   }], null, 2);
 }
